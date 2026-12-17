@@ -1,0 +1,6 @@
+{
+  "name": "Outpost Island",
+  "description": "A 3D survival island sandbox featuring resource gathering, a realistic firearms armory shop, crafting workbench, and full survival economy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
