@@ -60,7 +60,12 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
             >
               <div>
                 <div className="h-24 rounded-md bg-slate-950 border border-slate-800 flex items-center justify-center p-2">
-                  <WeaponArtwork id={w.id} uid="bag" />
+                  <WeaponArtwork
+                    id={w.id}
+                    edition={w.edition}
+                    paintHex={w.paintHex}
+                    uid="bag"
+                  />
                 </div>
                 <div className="mt-2.5 flex items-center justify-between text-xs text-slate-400">
                   <span>
@@ -70,9 +75,14 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
                     <span className="text-amber-400 font-semibold">Equipped</span>
                   )}
                 </div>
-                <div className="text-sm font-bold text-slate-100 mt-0.5">{w.name}</div>
+                <div className="text-sm font-bold text-slate-100 mt-0.5">
+                  {w.name} {w.enhanceLv > 0 ? `+${w.enhanceLv}` : ''}
+                </div>
                 <p className="text-xs text-slate-400 mt-1 font-mono-num">
-                  Durability: {w.dur}%{w.mag ? ` · Mag: ${w.ammo}/${w.mag}` : ''}
+                  Durability: {w.dur}%
+                  {w.mag || w.isMelee
+                    ? ` · ${w.mag ? `Mag: ${w.ammo}/${w.mag} · ` : ''}${'★'.repeat(w.stars || 1)}`
+                    : ''}
                 </p>
               </div>
               <button
@@ -102,11 +112,11 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
                   <div className="h-24 rounded-md bg-slate-950 border border-slate-800 flex items-center justify-center p-2">
                     <ResourceArtwork res={res} />
                   </div>
-                  <div className="mt-2.5 flex items-center justify-between text-xs text-slate-400">
-                    <span className="capitalize">
-                      {res.cat} · Tier {res.tier}
+                  <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-slate-400">
+                    <span className="truncate">
+                      {res.subCat} · T{res.tier}
                     </span>
-                    <span className="text-emerald-400 font-mono-num font-semibold">
+                    <span className="text-emerald-400 font-mono-num font-semibold shrink-0">
                       x{inventory[id]}
                     </span>
                   </div>

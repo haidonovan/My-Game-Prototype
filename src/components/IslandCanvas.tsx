@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EDITION_INFO, getEffectiveWeaponStats } from '../data/gameData';
 import { ModalType, OwnedWeapon } from '../types/game';
 import {
   ensureAudio,
@@ -12,11 +13,13 @@ import {
 
 interface IslandCanvasProps {
   equippedWeapon: OwnedWeapon;
+  manorLv: number;
   modalOpen: boolean;
   reserveAmmo: number;
   onChopTree: (felled: boolean) => void;
   onMineRock: (depleted: boolean) => void;
   onHarvestBush: (depleted: boolean) => void;
+  onHitTarget: (damage: number, isCrit: boolean, isHeadshot: boolean) => void;
   onConsumeShot: () => boolean;
   onOpenModal: (modal: ModalType) => void;
   onCloseModals: () => void;
@@ -32,6 +35,8 @@ const _upAxis = new THREE.Vector3(0, 1, 0);
 const _baseDir = new THREE.Vector3();
 const _worldQuat = new THREE.Quaternion();
 const _sparkOrigin = new THREE.Vector3();
+const _rayOrigin = new THREE.Vector3();
+const _raycaster = new THREE.Raycaster();
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -71,10 +76,28 @@ function makeSignTexture(text: string, borderCol: string, textCol: string): THRE
 
 function buildSingleGun3D(w: OwnedWeapon, isLeftHand = false): THREE.Group {
   const g = new THREE.Group();
+  const edMeta = EDITION_INFO[w.edition || 'standard'] || EDITION_INFO.standard;
+  const paintNum = w.paintHex ? parseInt(w.paintHex.replace('#', ''), 16) : null;
+  const editionColor =
+    paintNum !== null && !Number.isNaN(paintNum)
+      ? paintNum
+      : w.edition && w.edition !== 'standard'
+      ? edMeta.colorHex
+      : w.color || 0x334155;
+  const accentColor = parseInt(edMeta.accentHex.replace('#', ''), 16);
+  const lensColor = parseInt(edMeta.lensHex.replace('#', ''), 16);
+
   const mainMat = new THREE.MeshStandardMaterial({
-    color: w.color || 0x334155,
-    metalness: 0.6,
-    roughness: 0.32,
+    color: editionColor,
+    metalness: w.edition === 'collector' || w.edition === 'cyber' ? 0.84 : 0.58,
+    roughness: w.edition === 'collector' ? 0.2 : 0.34,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    metalness: 0.72,
+    roughness: 0.28,
+    emissive: w.edition === 'cyber' || w.edition === 'crimson' ? accentColor : 0x000000,
+    emissiveIntensity: w.edition === 'cyber' || w.edition === 'crimson' ? 0.25 : 0,
   });
   const darkMat = new THREE.MeshStandardMaterial({
     color: 0x111827,
@@ -90,22 +113,44 @@ function buildSingleGun3D(w: OwnedWeapon, isLeftHand = false): THREE.Group {
   const rec = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.36), mainMat);
   g.add(rec);
 
+  // Side accent trim rails reflecting LifeAfter edition / enhancement
+  if (w.edition !== 'standard' || w.paintHex || (w.enhanceLv || 0) >= 5) {
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.086, 0.022, 0.32), accentMat);
+    trim.position.set(0, 0.026, -0.01);
+    g.add(trim);
+  }
+
   const grip = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.14, 0.07), darkMat);
   grip.position.set(0, -0.09, 0.1);
   grip.rotation.x = 0.25;
   g.add(grip);
 
-  const barrelLen = w.type === 'Sniper' ? 0.52 : w.id === 'shadowfly' ? 0.22 : 0.34;
+  const isPistol = w.type === 'Pistol' || w.id === 'shadowfly' || w.id === 'crimson_dualies';
+  const barrelLen = w.type === 'Sniper' ? 0.54 : isPistol ? 0.22 : 0.34;
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, barrelLen, 10), darkMat);
   barrel.rotation.x = Math.PI / 2;
   barrel.position.set(0, 0.025, -0.18 - barrelLen / 2);
   g.add(barrel);
 
-  if (w.id !== 'shadowfly' && w.id !== 'uzi') {
-    const isWood = w.id === 'mondragon' || w.id === 'm870' || w.id === 'thompson';
+  // Muzzle suppressor / brake detail when Muzzle Lv >= 2
+  if ((w.attachments?.muzzle || 1) >= 2 && w.id !== 'flamethrower' && w.id !== 'bionic_flame' && w.id !== 'fungus_flame') {
+    const supp = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.024, 0.12, 10),
+      w.edition === 'standard' ? darkMat : accentMat,
+    );
+    supp.rotation.x = Math.PI / 2;
+    supp.position.set(0, 0.025, -0.18 - barrelLen - 0.05);
+    g.add(supp);
+  }
+
+  if (!isPistol && w.id !== 'uzi') {
+    const isWood =
+      !w.paintHex &&
+      w.edition === 'standard' &&
+      (w.id === 'mondragon' || w.id === 'm870' || w.id === 'thompson' || w.id === 'ak47' || w.id === 'mosin');
     const stock = new THREE.Mesh(
       new THREE.BoxGeometry(0.06, 0.1, 0.24),
-      isWood ? woodStockMat : darkMat,
+      isWood ? woodStockMat : (w.attachments?.stock || 1) >= 3 ? mainMat : darkMat,
     );
     stock.position.set(0, -0.02, 0.28);
     g.add(stock);
@@ -116,19 +161,24 @@ function buildSingleGun3D(w: OwnedWeapon, isLeftHand = false): THREE.Group {
     drum.rotation.z = Math.PI / 2;
     drum.position.set(0, -0.1, -0.04);
     g.add(drum);
+  } else if (w.id === 'howitzer' || w.id === 'assault_gl') {
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.14, 14), mainMat);
+    drum.rotation.x = Math.PI / 2;
+    drum.position.set(0, -0.01, -0.14);
+    g.add(drum);
   } else if (w.type === 'Shotgun') {
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.3, 8), darkMat);
     tube.rotation.x = Math.PI / 2;
     tube.position.set(0, -0.02, -0.32);
     const pump = new THREE.Mesh(
       new THREE.BoxGeometry(0.065, 0.06, 0.18),
-      w.id === 'm870' ? woodStockMat : mainMat,
+      w.id === 'm870' && w.edition === 'standard' && !w.paintHex ? woodStockMat : mainMat,
     );
     pump.position.set(0, -0.025, -0.3);
     g.add(tube, pump);
-  } else if (w.id !== 'shadowfly') {
+  } else if (!isPistol) {
     const mag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.18, 0.075), darkMat);
-    mag.position.set(0, -0.12, w.id === 'tavor' ? 0.18 : -0.04);
+    mag.position.set(0, -0.12, w.id === 'tavor' || w.id === 'type95' || w.id === 'famas' || w.id === 'aug' ? 0.18 : -0.04);
     mag.rotation.x = -0.18;
     g.add(mag);
   }
@@ -139,7 +189,7 @@ function buildSingleGun3D(w: OwnedWeapon, isLeftHand = false): THREE.Group {
     scope.position.set(0, 0.085, -0.04);
     const lens = new THREE.Mesh(
       new THREE.CircleGeometry(0.024, 12),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+      new THREE.MeshBasicMaterial({ color: lensColor }),
     );
     lens.position.set(0, 0.085, 0.105);
     g.add(scope, lens);
@@ -147,18 +197,45 @@ function buildSingleGun3D(w: OwnedWeapon, isLeftHand = false): THREE.Group {
     w.type === 'Assault Rifle' ||
     w.id === 'ump9' ||
     w.id === 'ksg' ||
-    w.id === 'lss'
+    w.id === 'rds' ||
+    w.id === 'lss' ||
+    w.id === 'serpent_lss' ||
+    w.id === 'bionic_basilisk' ||
+    w.id === 'sam_tactical' ||
+    (w.attachments?.sight || 1) >= 2
   ) {
     const optic = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.09), darkMat);
     optic.position.set(0, 0.075, 0);
-    g.add(optic);
+    const dot = new THREE.Mesh(
+      new THREE.CircleGeometry(0.015, 10),
+      new THREE.MeshBasicMaterial({ color: lensColor }),
+    );
+    dot.position.set(0, 0.075, 0.046);
+    g.add(optic, dot);
   }
 
-  if (w.id === 'donar') {
+  if (
+    w.id === 'donar' ||
+    w.id === 'electric_arc' ||
+    w.id === 'biot' ||
+    w.id === 'acid_gun' ||
+    w.id === 'venomfang' ||
+    w.id === 'spider_venom' ||
+    w.id === 'scorpion_tail' ||
+    w.id === 'heliconia'
+  ) {
+    const coilCol =
+      w.id === 'biot' || w.id === 'acid_gun' || w.id === 'venomfang' || w.id === 'heliconia'
+        ? 0x10b981
+        : w.id === 'spider_venom'
+        ? 0xc084fc
+        : w.id === 'scorpion_tail'
+        ? 0xf59e0b
+        : 0x22d3ee;
     for (let c = 0; c < 3; c++) {
       const coil = new THREE.Mesh(
         new THREE.TorusGeometry(0.045, 0.012, 8, 16),
-        new THREE.MeshBasicMaterial({ color: 0x22d3ee }),
+        new THREE.MeshBasicMaterial({ color: coilCol }),
       );
       coil.position.set(0, 0.025, -0.24 - c * 0.09);
       g.add(coil);
@@ -171,13 +248,69 @@ function buildSingleGun3D(w: OwnedWeapon, isLeftHand = false): THREE.Group {
   return g;
 }
 
+function buildBow3D(w: OwnedWeapon): THREE.Group {
+  const g = new THREE.Group();
+  const edMeta = EDITION_INFO[w.edition || 'standard'] || EDITION_INFO.standard;
+  const paintNum = w.paintHex ? parseInt(w.paintHex.replace('#', ''), 16) : null;
+  const bodyColor =
+    paintNum !== null && !Number.isNaN(paintNum)
+      ? paintNum
+      : w.edition && w.edition !== 'standard'
+      ? edMeta.colorHex
+      : w.color || 0x78350f;
+  const accentColor = parseInt(edMeta.accentHex.replace('#', ''), 16);
+
+  const limbMat = new THREE.MeshStandardMaterial({
+    color: bodyColor,
+    metalness: w.id === 'simple_bow' ? 0.15 : 0.72,
+    roughness: w.id === 'simple_bow' ? 0.7 : 0.28,
+  });
+  const stringMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+  const tipMat = new THREE.MeshBasicMaterial({
+    color: w.id === 'tidebreaker_bow' || w.id === 'carbon_crossbow' ? 0x22d3ee : accentColor,
+  });
+
+  if (w.id === 'carbon_crossbow') {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.08, 0.62), limbMat);
+    const prod = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.06), limbMat);
+    prod.position.set(0, 0.03, -0.22);
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.44, 6), stringMat);
+    bolt.rotation.x = Math.PI / 2;
+    bolt.position.set(0, 0.05, -0.18);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.06, 6), tipMat);
+    tip.rotation.x = -Math.PI / 2;
+    tip.position.set(0, 0.05, -0.42);
+    g.add(rail, prod, bolt, tip);
+  } else {
+    const bowArc = new THREE.Mesh(
+      new THREE.TorusGeometry(0.28, 0.018, 8, 20, Math.PI),
+      limbMat,
+    );
+    bowArc.rotation.y = Math.PI / 2;
+    bowArc.rotation.z = -Math.PI / 2;
+    bowArc.position.set(-0.08, 0.04, -0.05);
+    const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.56, 6), stringMat);
+    bowString.position.set(-0.08, 0.04, -0.05);
+    const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.52, 6), stringMat);
+    arrowShaft.rotation.x = Math.PI / 2;
+    arrowShaft.position.set(-0.06, 0.04, -0.22);
+    const arrowTip = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.06, 6), tipMat);
+    arrowTip.rotation.x = -Math.PI / 2;
+    arrowTip.position.set(-0.06, 0.04, -0.5);
+    g.add(bowArc, bowString, arrowShaft, arrowTip);
+  }
+  return g;
+}
+
 export const IslandCanvas: React.FC<IslandCanvasProps> = ({
   equippedWeapon,
+  manorLv,
   modalOpen,
   reserveAmmo,
   onChopTree,
   onMineRock,
   onHarvestBush,
+  onHitTarget,
   onConsumeShot,
   onOpenModal,
   onCloseModals,
@@ -192,11 +325,13 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
   // Store latest props in refs so the Three.js mount effect never tears down
   const propsRef = useRef({
     equippedWeapon,
+    manorLv,
     modalOpen,
     reserveAmmo,
     onChopTree,
     onMineRock,
     onHarvestBush,
+    onHitTarget,
     onConsumeShot,
     onOpenModal,
     onCloseModals,
@@ -207,11 +342,13 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
   });
   propsRef.current = {
     equippedWeapon,
+    manorLv,
     modalOpen,
     reserveAmmo,
     onChopTree,
     onMineRock,
     onHarvestBush,
+    onHitTarget,
     onConsumeShot,
     onOpenModal,
     onCloseModals,
@@ -222,11 +359,24 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
   };
 
   const viewModelRebuildRef = useRef<((w: OwnedWeapon) => void) | null>(null);
+  const manorRebuildRef = useRef<((lv: number) => void) | null>(null);
   const clearInputsRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     viewModelRebuildRef.current?.(equippedWeapon);
-  }, [equippedWeapon.id]);
+  }, [
+    equippedWeapon.id,
+    equippedWeapon.edition,
+    equippedWeapon.paintHex,
+    equippedWeapon.enhanceLv,
+    equippedWeapon.attachments?.muzzle,
+    equippedWeapon.attachments?.stock,
+    equippedWeapon.attachments?.sight,
+  ]);
+
+  useEffect(() => {
+    manorRebuildRef.current?.(manorLv);
+  }, [manorLv]);
 
   useEffect(() => {
     if (modalOpen) {
@@ -520,6 +670,199 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     shopGroup.add(npcBody, npcHead);
     scene.add(shopGroup);
 
+    // 6) TACTICAL TARGET DUMMY (For Combat Mastery & Gun Upgrade Damage Testing)
+    const targetGroup = new THREE.Group();
+    targetGroup.position.set(4.8, 0.2, -10.8);
+    const targetBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.6, 0.72, 0.16, 16),
+      steelMat,
+    );
+    targetBase.position.y = 0.08;
+    const targetPost = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.1, 1.5, 10),
+      woodMat,
+    );
+    targetPost.position.y = 0.82;
+
+    const dummyPivot = new THREE.Group();
+    dummyPivot.position.set(0, 0.8, 0);
+    const dummyTorso = new THREE.Mesh(
+      new THREE.BoxGeometry(0.82, 0.95, 0.28),
+      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5 }),
+    );
+    dummyTorso.position.y = 0.55;
+    dummyTorso.castShadow = true;
+    dummyTorso.userData = { targetZone: 'body' };
+
+    const bullseye = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.24, 0.3, 16),
+      new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 }),
+    );
+    bullseye.rotation.x = Math.PI / 2;
+    bullseye.position.set(0, 0.6, 0.02);
+    bullseye.userData = { targetZone: 'body' };
+
+    const dummyHead = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.42, 0.34),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.55, roughness: 0.35 }),
+    );
+    dummyHead.position.y = 1.28;
+    dummyHead.castShadow = true;
+    dummyHead.userData = { targetZone: 'head' };
+
+    const targetSign = new THREE.Mesh(
+      new THREE.BoxGeometry(2.2, 0.48, 0.1),
+      new THREE.MeshBasicMaterial({ map: makeSignTexture('COMBAT TARGET', '#ef4444', '#fecaca') }),
+    );
+    targetSign.position.set(0, 1.85, 0);
+
+    dummyPivot.add(dummyTorso, bullseye, dummyHead, targetSign);
+    targetGroup.add(targetBase, targetPost, dummyPivot);
+    scene.add(targetGroup);
+
+    const targetHitMeshes = [dummyTorso, bullseye, dummyHead];
+    let dummyHitTilt = 0;
+
+    // 7) EVOLVING MANOR OUTPOST CABIN / CITADEL
+    const manorGroup = new THREE.Group();
+    manorGroup.position.set(-7.6, 0.2, 6.2);
+    manorGroup.rotation.y = 0.72;
+    scene.add(manorGroup);
+
+    const rebuildManor3D = (lv: number) => {
+      while (manorGroup.children.length > 0) {
+        const child = manorGroup.children[0];
+        manorGroup.remove(child);
+        if (child instanceof THREE.Mesh) {
+          child.geometry.dispose();
+        }
+      }
+
+      const tier = lv >= 15 ? 5 : lv >= 10 ? 4 : lv >= 6 ? 3 : lv >= 3 ? 2 : 1;
+      const wallCol =
+        tier >= 5 ? 0x0f172a : tier >= 4 ? 0x334155 : tier >= 3 ? 0x475569 : 0x78350f;
+      const accentCol =
+        tier >= 5 ? 0x22d3ee : tier >= 4 ? 0xfacc15 : tier >= 3 ? 0x38bdf8 : 0xf59e0b;
+
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 });
+      const wallMat = new THREE.MeshStandardMaterial({
+        color: wallCol,
+        metalness: tier >= 4 ? 0.55 : 0.12,
+        roughness: tier >= 4 ? 0.35 : 0.78,
+      });
+      const trimMat = new THREE.MeshStandardMaterial({
+        color: accentCol,
+        metalness: 0.65,
+        roughness: 0.3,
+        emissive: tier >= 5 ? accentCol : 0x000000,
+        emissiveIntensity: tier >= 5 ? 0.35 : 0,
+      });
+
+      const foundation = new THREE.Mesh(
+        new THREE.BoxGeometry(tier >= 3 ? 4.4 : 3.4, 0.35, tier >= 3 ? 3.8 : 3.0),
+        baseMat,
+      );
+      foundation.position.y = 0.175;
+      foundation.receiveShadow = true;
+      manorGroup.add(foundation);
+
+      if (tier === 1) {
+        // Tier 1: Outpost Shelter Posts + Sloped Plank Roof
+        [
+          [-1.3, -1.1],
+          [1.3, -1.1],
+          [-1.3, 1.1],
+          [1.3, 1.1],
+        ].forEach(([px, pz]) => {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.3, 0.18), wallMat);
+          post.position.set(px, 1.32, pz);
+          post.castShadow = true;
+          manorGroup.add(post);
+        });
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.18, 3.1), wallMat);
+        roof.position.set(0, 2.55, 0);
+        roof.rotation.x = 0.12;
+        roof.castShadow = true;
+        manorGroup.add(roof);
+      } else {
+        // Tier 2+: Enclosed Manor Walls + Glowing Window + Door
+        const h1 = 2.4;
+        const w1 = tier >= 3 ? 3.8 : 3.0;
+        const d1 = tier >= 3 ? 3.2 : 2.6;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(w1, h1, d1), wallMat);
+        body.position.set(0, 0.35 + h1 / 2, 0);
+        body.castShadow = true;
+        body.receiveShadow = true;
+        manorGroup.add(body);
+
+        const door = new THREE.Mesh(
+          new THREE.BoxGeometry(0.8, 1.65, 0.12),
+          new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.8 }),
+        );
+        door.position.set(0, 1.18, d1 / 2 + 0.02);
+        const win1 = new THREE.Mesh(
+          new THREE.BoxGeometry(0.65, 0.65, 0.12),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+        );
+        win1.position.set(-1.0, 1.6, d1 / 2 + 0.02);
+        const win2 = win1.clone();
+        win2.position.set(1.0, 1.6, d1 / 2 + 0.02);
+        manorGroup.add(door, win1, win2);
+
+        if (tier >= 4) {
+          // Second Story Upper Wing
+          const h2 = 2.0;
+          const upper = new THREE.Mesh(new THREE.BoxGeometry(w1 * 0.72, h2, d1 * 0.72), wallMat);
+          upper.position.set(0, 0.35 + h1 + h2 / 2, -0.15);
+          upper.castShadow = true;
+          manorGroup.add(upper);
+
+          const balcony = new THREE.Mesh(new THREE.BoxGeometry(w1 * 0.9, 0.15, 0.8), trimMat);
+          balcony.position.set(0, 0.35 + h1 + 0.08, d1 * 0.42);
+          manorGroup.add(balcony);
+        }
+
+        const roofY = tier >= 4 ? 0.35 + h1 + 2.0 : 0.35 + h1;
+        const roof = new THREE.Mesh(
+          new THREE.ConeGeometry(tier >= 4 ? 2.4 : 2.7, tier >= 4 ? 1.4 : 1.1, 4),
+          trimMat,
+        );
+        roof.rotation.y = Math.PI / 4;
+        roof.position.set(0, roofY + (tier >= 4 ? 0.65 : 0.52), tier >= 4 ? -0.15 : 0);
+        roof.castShadow = true;
+        manorGroup.add(roof);
+      }
+
+      // Tier 3+ Side Watchtower Pillar
+      if (tier >= 3) {
+        const tower = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.45, 0.55, tier >= 5 ? 4.8 : 3.6, 8),
+          wallMat,
+        );
+        tower.position.set(2.35, tier >= 5 ? 2.4 : 1.8, -0.8);
+        tower.castShadow = true;
+        const beacon = new THREE.Mesh(
+          new THREE.SphereGeometry(0.24, 10, 10),
+          new THREE.MeshBasicMaterial({ color: accentCol }),
+        );
+        beacon.position.set(2.35, tier >= 5 ? 5.0 : 3.8, -0.8);
+        manorGroup.add(tower, beacon);
+      }
+
+      const manorSignY = tier >= 4 ? 5.9 : tier >= 2 ? 4.2 : 3.35;
+      const manorSign = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 0.72, 0.14),
+        new THREE.MeshBasicMaterial({
+          map: makeSignTexture(`MANOR Lv.${lv} [M]`, '#38bdf8', '#e0f2fe'),
+        }),
+      );
+      manorSign.position.set(0, manorSignY, 1.35);
+      manorGroup.add(manorSign);
+    };
+
+    manorRebuildRef.current = rebuildManor3D;
+    rebuildManor3D(propsRef.current.manorLv);
+
     // First-person viewmodel
     const viewGroup = new THREE.Group();
     viewGroup.position.set(0.32, -0.26, -0.52);
@@ -537,6 +880,15 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       while (viewGroup.children.length > 1) {
         viewGroup.remove(viewGroup.children[1]);
       }
+      const edMeta = EDITION_INFO[w.edition || 'standard'] || EDITION_INFO.standard;
+      const paintNum = w.paintHex ? parseInt(w.paintHex.replace('#', ''), 16) : null;
+      const skinHex =
+        paintNum !== null && !Number.isNaN(paintNum)
+          ? paintNum
+          : w.edition && w.edition !== 'standard'
+          ? edMeta.colorHex
+          : w.color || 0x94a3b8;
+
       if (w.id === 'axe' || w.id === 'pickaxe') {
         const handle = new THREE.Mesh(
           new THREE.CylinderGeometry(0.022, 0.026, 0.62, 8),
@@ -560,7 +912,38 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           pickHead.rotation.x = 0.5;
           viewGroup.add(pickHead);
         }
-      } else if (w.id === 'shadowfly') {
+      } else if (w.isMelee) {
+        if (w.id === 'steel_shield') {
+          const shield = new THREE.Mesh(
+            new THREE.BoxGeometry(0.38, 0.54, 0.05),
+            new THREE.MeshStandardMaterial({ color: skinHex, metalness: 0.72, roughness: 0.3 }),
+          );
+          shield.position.set(-0.14, 0.04, -0.1);
+          const visor = new THREE.Mesh(
+            new THREE.BoxGeometry(0.22, 0.08, 0.06),
+            new THREE.MeshBasicMaterial({ color: parseInt(edMeta.lensHex.replace('#', ''), 16) }),
+          );
+          visor.position.set(-0.14, 0.16, -0.1);
+          viewGroup.add(shield, visor);
+        } else {
+          const handle = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.02, 0.022, 0.24, 8),
+            new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.7 }),
+          );
+          handle.rotation.x = 0.7;
+          const bladeLen = w.id === 'zanbato' ? 0.82 : 0.62;
+          const bladeWidth = w.id === 'zanbato' ? 0.12 : 0.055;
+          const blade = new THREE.Mesh(
+            new THREE.BoxGeometry(0.02, bladeWidth, bladeLen),
+            new THREE.MeshStandardMaterial({ color: skinHex, metalness: 0.82, roughness: 0.22 }),
+          );
+          blade.position.set(0, 0.12, -0.26);
+          blade.rotation.x = -0.65;
+          viewGroup.add(handle, blade);
+        }
+      } else if (w.type === 'Bow') {
+        viewGroup.add(buildBow3D(w));
+      } else if (w.id === 'shadowfly' || w.id === 'crimson_dualies') {
         viewGroup.add(buildSingleGun3D(w, false), buildSingleGun3D(w, true));
       } else {
         viewGroup.add(buildSingleGun3D(w, false));
@@ -574,18 +957,18 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     }
 
     // Tracers & sparks
-    const tracers: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number }[] = [];
+    const tracers: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number; color: number }[] = [];
     const sparks: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number }[] = [];
 
     const tracerGeo = new THREE.SphereGeometry(0.055, 6, 6);
-    const tracerMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
     const sparkGeo = new THREE.BoxGeometry(0.07, 0.07, 0.07);
 
-    function spawnTracer(dir: THREE.Vector3) {
-      const mesh = new THREE.Mesh(tracerGeo, tracerMat);
+    function spawnTracer(dir: THREE.Vector3, tracerColor: number) {
+      const mat = new THREE.MeshBasicMaterial({ color: tracerColor });
+      const mesh = new THREE.Mesh(tracerGeo, mat);
       mesh.position.copy(playerRig.position).addScaledVector(dir, 0.7);
       scene.add(mesh);
-      tracers.push({ mesh, vel: dir.clone().multiplyScalar(92), life: 1.0 });
+      tracers.push({ mesh, vel: dir.clone().multiplyScalar(92), life: 1.0, color: tracerColor });
     }
 
     function spawnSparks(pos: THREE.Vector3, color: number, count: number) {
@@ -629,6 +1012,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       Math.hypot(playerRig.position.x - obj.position.x, playerRig.position.z - obj.position.z);
     const isNearShop = () => distTo(shopGroup) < 5.2;
     const isNearBench = () => distTo(benchGroup) < 4.5;
+    const isNearManor = () => distTo(manorGroup) < 5.2;
     const isNearTree = () => distTo(treeGroup) < 4.5;
     const isNearRock = () => distTo(rockGroup) < 4.5;
     const isNearBush = () => distTo(bushGroup) < 4.0;
@@ -699,15 +1083,39 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           rockRespawnAt = performance.now() + 2000;
         }
         p.onMineRock(depleted);
+      } else if (w.isMelee) {
+        const now = performance.now();
+        const eff = getEffectiveWeaponStats(w, p.manorLv);
+        if (now - lastShot < eff.effectiveRate) return;
+        lastShot = now;
+        recoilOffset = 0.32;
+        playChopSound();
+        camera.getWorldPosition(_rayOrigin);
+        camera.getWorldQuaternion(_worldQuat);
+        _baseDir.set(0, 0, -1).applyQuaternion(_worldQuat);
+        _raycaster.set(_rayOrigin, _baseDir);
+        _raycaster.far = 4.2;
+        const hits = _raycaster.intersectObjects(targetHitMeshes, false);
+        if (hits.length > 0) {
+          const hit = hits[0];
+          const isHead = hit.object.userData.targetZone === 'head';
+          const isCrit = isHead || Math.random() * 100 < eff.critChance;
+          const dmg = Math.round(eff.perPelletDmg * (isHead ? 1.65 : isCrit ? 1.45 : 1));
+          spawnSparks(hit.point, isHead ? 0xfacc15 : eff.tracerHex, 7);
+          dummyHitTilt = Math.max(-0.45, dummyHitTilt - 0.25);
+          p.onHitTarget(dmg, isCrit, isHead);
+        }
       } else {
         const now = performance.now();
-        if (now - lastShot < (w.rate || 150)) return;
+        const eff = getEffectiveWeaponStats(w, p.manorLv);
+        if (now - lastShot < eff.effectiveRate) return;
         const shotAllowed = p.onConsumeShot();
         if (!shotAllowed) return;
 
         lastShot = now;
         recoilOffset = 0.14;
-        muzzleFlash.visible = true;
+        (muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(eff.tracerHex);
+        muzzleFlash.visible = w.type !== 'Bow';
         window.setTimeout(() => {
           muzzleFlash.visible = false;
         }, 55);
@@ -716,14 +1124,39 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         );
 
         const pellets = w.pellets || 1;
+        camera.getWorldPosition(_rayOrigin);
         camera.getWorldQuaternion(_worldQuat);
         _baseDir.set(0, 0, -1).applyQuaternion(_worldQuat);
+
+        let targetDmgTotal = 0;
+        let anyCrit = false;
+        let anyHeadshot = false;
+
         for (let i = 0; i < pellets; i++) {
           const dir = _baseDir.clone();
-          dir.x += (Math.random() - 0.5) * (w.spread || 0.02);
-          dir.y += (Math.random() - 0.5) * (w.spread || 0.02);
+          dir.x += (Math.random() - 0.5) * eff.effectiveSpread;
+          dir.y += (Math.random() - 0.5) * eff.effectiveSpread;
           dir.normalize();
-          spawnTracer(dir);
+          spawnTracer(dir, eff.tracerHex);
+
+          _raycaster.set(_rayOrigin, dir);
+          _raycaster.far = 45;
+          const hits = _raycaster.intersectObjects(targetHitMeshes, false);
+          if (hits.length > 0) {
+            const hit = hits[0];
+            const isHead = hit.object.userData.targetZone === 'head';
+            const isCrit = isHead || Math.random() * 100 < eff.critChance;
+            const dmg = Math.round(eff.perPelletDmg * (isHead ? 1.8 : isCrit ? 1.5 : 1));
+            targetDmgTotal += dmg;
+            if (isCrit) anyCrit = true;
+            if (isHead) anyHeadshot = true;
+            spawnSparks(hit.point, isHead ? 0xfacc15 : eff.tracerHex, 5);
+          }
+        }
+
+        if (targetDmgTotal > 0) {
+          dummyHitTilt = Math.max(-0.45, dummyHitTilt - 0.22);
+          p.onHitTarget(targetDmgTotal, anyCrit, anyHeadshot);
         }
       }
     };
@@ -784,7 +1217,8 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           if (p.modalOpen) p.onCloseModals();
           else if (isNearBench() && !isNearShop()) p.onOpenModal('bench');
           else if (isNearShop()) p.onOpenModal('shop');
-          else p.onToast('Walk closer to the Trade Shop or Workbench!');
+          else if (isNearManor()) p.onOpenModal('profile');
+          else p.onToast('Walk closer to the Trade Shop, Workbench, or Manor!');
           return;
         }
         if (code === 'KeyC') {
@@ -796,6 +1230,16 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         if (code === 'KeyB') {
           if (p.modalOpen) p.onCloseModals();
           else p.onOpenModal('bag');
+          return;
+        }
+        if (code === 'KeyU') {
+          if (p.modalOpen) p.onCloseModals();
+          else p.onOpenModal('upgrade');
+          return;
+        }
+        if (code === 'KeyP' || code === 'KeyM') {
+          if (p.modalOpen) p.onCloseModals();
+          else p.onOpenModal('profile');
           return;
         }
         if (code === 'KeyF' && !p.modalOpen && isNearBush() && bushGroup.visible) {
@@ -937,6 +1381,8 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       }
 
       recoilOffset = THREE.MathUtils.damp(recoilOffset, 0, 14, dt);
+      dummyHitTilt = THREE.MathUtils.damp(dummyHitTilt, 0, 9, dt);
+      dummyPivot.rotation.x = dummyHitTilt;
       viewGroup.position.z = -0.52 + recoilOffset;
       viewGroup.rotation.x = recoilOffset * 1.2;
 
@@ -946,7 +1392,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         t.life -= dt;
         if (t.mesh.position.y <= 0.15) {
           _sparkOrigin.copy(t.mesh.position).setY(0.2);
-          spawnSparks(_sparkOrigin, 0xfde047, 4);
+          spawnSparks(_sparkOrigin, t.color, 4);
           scene.remove(t.mesh);
           tracers.splice(i, 1);
         } else if (t.life <= 0) {
@@ -971,6 +1417,8 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         nextPrompt = 'Press [C] to Open Gear Workstation (Crafting Workbench)';
       } else if (!p.modalOpen && isNearShop()) {
         nextPrompt = 'Press [E] to Open Trade Shop';
+      } else if (!p.modalOpen && isNearManor()) {
+        nextPrompt = `Press [M] or [E] to Upgrade Manor (Lv.${p.manorLv})`;
       } else if (!p.modalOpen && isNearBush() && bushGroup.visible) {
         nextPrompt = `Hemp Bush (${bushHP}%) — Press [F] or Left-Click to Harvest`;
       } else if (!p.modalOpen && isNearRock() && rockGroup.visible) {
