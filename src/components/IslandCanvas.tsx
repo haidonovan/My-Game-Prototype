@@ -16,23 +16,21 @@ import {
   OwnedWeapon,
   ZombieKind,
 } from '../types/game';
-import {
-  ensureAudio,
-  playChopSound,
-  playGatherSound,
-  playGunshot,
-  playMineSound,
-} from '../utils/audio';
+import { soundEngine } from '../utils/soundEngine';
 import { createProceduralTextures } from '../three/proceduralTextures';
 import { buildWeaponViewModel3D } from '../three/weaponModels';
 import {
+  buildCabin3D,
   buildDrone3D,
+  buildForestCluster3D,
   buildGeneratorCore3D,
   buildHelipad3D,
   buildHempBush3D,
   buildIslandEnvironment3D,
   buildLootCrate3D,
+  buildMeadowGrass3D,
   buildMiningRock3D,
+  buildPond3D,
   buildShop3D,
   buildTargetDummy3D,
   buildTree3D,
@@ -408,6 +406,28 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     } = buildGeneratorCore3D(textures, maxAnisotropy);
     coreGroup.position.set(0, 0.2, 0);
     scene.add(coreGroup);
+
+    // LUSH ENVIRONMENT DETAILS (Pond, Cabins, Forest Clusters, Grass Meadows)
+    const pondGroup = buildPond3D(textures);
+    pondGroup.position.set(-11.5, 0.2, -6.5);
+    scene.add(pondGroup);
+
+    const cabinGroup = buildCabin3D(textures);
+    cabinGroup.position.set(11.0, 0.2, 3.5);
+    cabinGroup.rotation.y = -0.8;
+    scene.add(cabinGroup);
+
+    const forest1 = buildForestCluster3D(textures);
+    forest1.position.set(-12.5, 0.2, 5.0);
+    scene.add(forest1);
+
+    const forest2 = buildForestCluster3D(textures);
+    forest2.position.set(12.0, 0.2, -7.5);
+    scene.add(forest2);
+
+    const grassGroup = buildMeadowGrass3D();
+    grassGroup.position.set(3.5, 0.2, 4.5);
+    scene.add(grassGroup);
 
     // 9) STORY OPERATION & INFECTED HORDE ZOMBIES + LOOT CRATES
     interface ZombieEntity {
@@ -859,6 +879,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     let rightDragging = false;
     let leftMouseDown = false;
     let recoilOffset = 0;
+    let reloadAnimTime = 0;
     let lastShot = 0;
     let lastPrompt = '';
 
@@ -882,7 +903,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
 
     const harvestBush = () => {
       if (!bushGroup.visible) return;
-      playGatherSound();
+      soundEngine.playTool('harvest');
       recoilOffset = 0.2;
       bushHP -= 50;
       const depleted = bushHP <= 0;
@@ -1018,7 +1039,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           else p.onToast('Walk closer to the Tree to chop it!');
           return;
         }
-        playChopSound();
+        soundEngine.playTool('axe');
         treeHP -= 34;
         const felled = treeHP <= 0;
         _sparkOrigin.copy(treeGroup.position).setY(1.5);
@@ -1039,7 +1060,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           else p.onToast('Walk closer to the Mining Rock to mine ores!');
           return;
         }
-        playMineSound();
+        soundEngine.playTool('pick');
         rockHP -= 34;
         const depleted = rockHP <= 0;
         _sparkOrigin.copy(rockGroup.position).setY(1.1);
@@ -1055,7 +1076,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         if (now - lastShot < eff.effectiveRate) return;
         lastShot = now;
         recoilOffset = 0.32;
-        playChopSound();
+        soundEngine.playMelee(true);
         camera.getWorldPosition(_rayOrigin);
         camera.getWorldQuaternion(_worldQuat);
         _baseDir.set(0, 0, -1).applyQuaternion(_worldQuat);
@@ -1099,9 +1120,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         window.setTimeout(() => {
           muzzleFlash.visible = false;
         }, 55);
-        playGunshot(
-          w.type === 'Shotgun' || w.type === 'Sniper' || w.type === 'Heavy / Evo',
-        );
+        soundEngine.playShoot(w.type);
 
         const isExplosive =
           w.id === 'howitzer' || w.id === 'assault_gl' || w.id === 'bazooka';
@@ -1195,7 +1214,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
 
     const onMouseDown = (e: MouseEvent) => {
       if (propsRef.current.modalOpen) return;
-      ensureAudio();
+      soundEngine.playUIClick();
       if (e.button === 2) {
         rightDragging = true;
         return;
@@ -1297,6 +1316,8 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           return;
         }
         if (code === 'KeyR' && !p.modalOpen) {
+          reloadAnimTime = 0.85;
+          soundEngine.playReload();
           p.onReload();
         }
         if (code.startsWith('Digit') && !p.modalOpen) {
@@ -1491,8 +1512,19 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       recoilOffset = THREE.MathUtils.damp(recoilOffset, 0, 14, dt);
       dummyHitTilt = THREE.MathUtils.damp(dummyHitTilt, 0, 9, dt);
       dummyPivot.rotation.x = dummyHitTilt;
+
+      if (reloadAnimTime > 0) {
+        reloadAnimTime -= dt;
+        const progress = 1 - (reloadAnimTime / 0.85);
+        viewGroup.rotation.z = Math.sin(progress * Math.PI) * 0.45;
+        viewGroup.rotation.x = 0.38 * Math.sin(progress * Math.PI) + recoilOffset * 1.2;
+        viewGroup.position.y = -0.26 - 0.14 * Math.sin(progress * Math.PI);
+      } else {
+        viewGroup.rotation.z = THREE.MathUtils.damp(viewGroup.rotation.z, 0, 10, dt);
+        viewGroup.rotation.x = THREE.MathUtils.damp(viewGroup.rotation.x, recoilOffset * 1.2, 10, dt);
+        viewGroup.position.y = THREE.MathUtils.damp(viewGroup.position.y, -0.26, 10, dt);
+      }
       viewGroup.position.z = -0.52 + recoilOffset;
-      viewGroup.rotation.x = recoilOffset * 1.2;
 
       for (let i = tracers.length - 1; i >= 0; i--) {
         const t = tracers[i];
@@ -1630,7 +1662,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           playerRig.position.z - crate.group.position.z,
         );
         if (d < 2.4) {
-          playGatherSound();
+          soundEngine.playCoin();
           p.onPickupCrate(crate.drop);
           scene.remove(crate.group);
           disposeObjectTree(crate.group);

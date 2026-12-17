@@ -1380,3 +1380,147 @@ export function buildZombie3D(
     baseHeadHex,
   };
 }
+
+export function buildPond3D(textures: ProceduralTextureSet): THREE.Group {
+  const g = new THREE.Group();
+  
+  // Water surface
+  const water = new THREE.Mesh(
+    new THREE.CircleGeometry(4.5, 32),
+    new THREE.MeshStandardMaterial({
+      color: 0x0284c7,
+      bumpMap: textures.oceanBump,
+      bumpScale: 0.12,
+      roughness: 0.15,
+      metalness: 0.3,
+    }),
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = 0.05;
+  g.add(water);
+
+  // Bank stones
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: 0x64748b,
+    map: textures.stoneMap,
+    roughness: 0.88,
+    flatShading: true,
+  });
+  for (let i = 0; i < 12; i++) {
+    const ang = (i / 12) * Math.PI * 2;
+    const rad = 4.6 + (i % 2) * 0.3;
+    const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.5 + (i % 2) * 0.2, 0), stoneMat);
+    stone.position.set(Math.cos(ang) * rad, 0.08, Math.sin(ang) * rad);
+    stone.scale.set(1.2, 0.6, 1.1);
+    stone.rotation.y = ang;
+    stone.castShadow = true;
+    g.add(stone);
+  }
+
+  // Lily pads & reeds
+  const lilyMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.6 });
+  for (let l = 0; l < 4; l++) {
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(0.35, 8), lilyMat);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(Math.sin(l * 1.5) * 2.2, 0.07, Math.cos(l * 1.5) * 2.2);
+    g.add(pad);
+  }
+
+  return g;
+}
+
+export function buildCabin3D(textures: ProceduralTextureSet): THREE.Group {
+  const g = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: 0x7c2d12,
+    map: textures.woodGrainMap,
+    roughness: 0.84,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    map: textures.stoneMap,
+    roughness: 0.72,
+    metalness: 0.2,
+  });
+  const glassMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: 0x64748b,
+    map: textures.stoneMap,
+    roughness: 0.88,
+    flatShading: true,
+  });
+
+  // Main cabin body
+  const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.4, 4.2), woodMat);
+  base.position.y = 1.2;
+  base.castShadow = true;
+  base.receiveShadow = true;
+  g.add(base);
+
+  // Pitched roof
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.2, 1.8, 4), roofMat);
+  roof.position.y = 3.1;
+  roof.rotation.y = Math.PI / 4;
+  roof.castShadow = true;
+  g.add(roof);
+
+  // Chimney
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.2, 0.6), stoneMat);
+  chimney.position.set(1.1, 3.2, -1.0);
+  chimney.castShadow = true;
+  g.add(chimney);
+
+  // Windows & door
+  const windowL = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.7, 0.1), glassMat);
+  windowL.position.set(-1.81, 1.3, 0);
+  const windowR = windowL.clone();
+  windowR.position.x = 1.81;
+
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.8, 0.1), woodMat);
+  door.position.set(0, 0.9, 2.11);
+  g.add(windowL, windowR, door);
+
+  return g;
+}
+
+export function buildForestCluster3D(textures: ProceduralTextureSet): THREE.Group {
+  const g = new THREE.Group();
+  // 3 trees + 2 boulders + bushes
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0x7c4a26, map: textures.barkMap, roughness: 0.92 });
+  const foliageMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.8, flatShading: true });
+
+  const offsets: [number, number, number, number][] = [
+    [0, 0, 2.2, 0],
+    [-2.4, 1.8, 1.8, 0.5],
+    [2.1, -1.9, 2.0, 1.2],
+  ];
+  offsets.forEach(([x, z, scale, rot]) => {
+    const tree = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3 * scale, 0.45 * scale, 3.2 * scale, 8), barkMat);
+    trunk.position.y = 1.6 * scale;
+    trunk.castShadow = true;
+    const top = new THREE.Mesh(new THREE.ConeGeometry(1.6 * scale, 3.5 * scale, 7), foliageMat);
+    top.position.y = 3.8 * scale;
+    top.castShadow = true;
+    tree.add(trunk, top);
+    tree.position.set(x, 0, z);
+    tree.rotation.y = rot;
+    g.add(tree);
+  });
+
+  return g;
+}
+
+export function buildMeadowGrass3D(): THREE.Group {
+  const g = new THREE.Group();
+  const grassMat = new THREE.MeshBasicMaterial({ color: 0x4ade80, side: THREE.DoubleSide });
+  for (let i = 0; i < 8; i++) {
+    const blade = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.45), grassMat);
+    blade.position.set((Math.random() - 0.5) * 1.5, 0.22, (Math.random() - 0.5) * 1.5);
+    blade.rotation.y = i * 0.8;
+    blade.rotation.z = (Math.random() - 0.5) * 0.3;
+    g.add(blade);
+  }
+  return g;
+}
+

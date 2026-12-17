@@ -777,9 +777,17 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
   if (res.subCat === 'Drill Bits') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <rect x="26" y="30" width="26" height="20" rx="3" fill="#334155" stroke={c} strokeWidth="2" />
-        <polygon points="52,26 96,40 52,54" fill={c} stroke="#f8fafc" strokeWidth="1.2" />
-        <path d="M58,28 L66,52 M68,31 L76,49 M78,34 L85,46" stroke="#0f172a" strokeWidth="2.5" />
+        <defs>
+          <linearGradient id="drill-grad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#475569" />
+            <stop offset="50%" stopColor="#94a3b8" />
+            <stop offset="100%" stopColor="#1e293b" />
+          </linearGradient>
+        </defs>
+        <rect x="22" y="28" width="30" height="24" rx="4" fill="#334155" stroke={c} strokeWidth="2.5" />
+        <polygon points="52,22 102,40 52,58" fill="url(#drill-grad)" stroke="#f8fafc" strokeWidth="1.5" />
+        <path d="M58,26 L70,54 M72,30 L84,50 M86,34 L96,46" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
+        <circle cx="37" cy="40" r="4" fill={c} />
       </svg>
     );
   }
@@ -787,10 +795,12 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
   if (res.subCat === 'Wild Fruits & Veg') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <circle cx="52" cy="46" r="17" fill={c} stroke="#0f172a" strokeWidth="1.5" />
-        <circle cx="72" cy="48" r="14" fill={c} opacity="0.88" stroke="#0f172a" strokeWidth="1.5" />
-        <path d="M52,29 C54,18 68,18 64,29 Z" fill="#22c55e" stroke="#14532d" strokeWidth="1.2" />
-        <circle cx="47" cy="41" r="4" fill="#ffffff" opacity="0.35" />
+        <circle cx="48" cy="48" r="18" fill={c} stroke="#1e293b" strokeWidth="2" />
+        <circle cx="74" cy="50" r="15" fill={c} opacity="0.9" stroke="#1e293b" strokeWidth="2" />
+        <path d="M48,28 C50,16 66,16 62,28 Z" fill="#22c55e" stroke="#14532d" strokeWidth="1.5" />
+        <path d="M74,32 C75,22 88,22 86,32 Z" fill="#22c55e" stroke="#14532d" strokeWidth="1.5" />
+        <circle cx="42" cy="42" r="5" fill="#ffffff" opacity="0.45" />
+        <circle cx="70" cy="44" r="4" fill="#ffffff" opacity="0.45" />
       </svg>
     );
   }
@@ -798,9 +808,10 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
   if (res.subCat === 'Meat, Dairy & Fish') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <ellipse cx="60" cy="42" rx="32" ry="19" fill={c} stroke="#f8fafc" strokeWidth="1.5" />
-        <ellipse cx="52" cy="40" rx="14" ry="8" fill="#fca5a5" opacity="0.45" />
-        <circle cx="78" cy="42" r="6" fill="#fef3c7" stroke="#78350f" strokeWidth="1.5" />
+        <ellipse cx="60" cy="44" rx="36" ry="21" fill={c} stroke="#7f1d1d" strokeWidth="2" />
+        <ellipse cx="50" cy="41" rx="16" ry="9" fill="#fca5a5" opacity="0.6" />
+        <circle cx="82" cy="44" r="7" fill="#fef3c7" stroke="#78350f" strokeWidth="2" />
+        <circle cx="82" cy="44" r="3" fill="#92400e" />
       </svg>
     );
   }
@@ -808,10 +819,11 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
   if (res.subCat === 'Mushrooms, Honey & Spices') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <rect x="52" y="42" width="16" height="24" rx="4" fill="#fef3c7" stroke="#78350f" strokeWidth="1.5" />
-        <path d="M30,44 C30,18 90,18 90,44 Z" fill={c} stroke="#0f172a" strokeWidth="1.5" />
-        <circle cx="48" cy="30" r="4" fill="#fef9c3" opacity="0.7" />
-        <circle cx="70" cy="33" r="5" fill="#fef9c3" opacity="0.7" />
+        <rect x="52" y="44" width="16" height="24" rx="4" fill="#fef3c7" stroke="#78350f" strokeWidth="2" />
+        <path d="M26,46 C26,16 94,16 94,46 Z" fill={c} stroke="#0f172a" strokeWidth="2" />
+        <circle cx="46" cy="30" r="5" fill="#fef9c3" opacity="0.8" />
+        <circle cx="72" cy="32" r="6" fill="#fef9c3" opacity="0.8" />
+        <path d="M52,54 L68,54" stroke="#78350f" strokeWidth="2" />
       </svg>
     );
   }
@@ -820,12 +832,13 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
         <path
-          d="M30,22 L46,16 L60,22 L74,16 L90,22 L86,40 L92,60 L74,64 L60,58 L46,64 L28,60 L34,40 Z"
+          d="M26,20 L46,14 L62,20 L78,14 L98,20 L92,42 L100,64 L78,68 L62,60 L46,68 L24,64 L30,42 Z"
           fill={c}
           stroke="#0f172a"
-          strokeWidth="2"
+          strokeWidth="2.5"
         />
-        <path d="M44,32 L76,32 M42,46 L78,46" stroke="#0f172a" strokeWidth="1.5" strokeOpacity="0.4" />
+        <path d="M42,30 L82,30 M40,46 L84,46" stroke="#0f172a" strokeWidth="2" strokeOpacity="0.5" />
+        <circle cx="62" cy="38" r="4" fill="#f8fafc" />
       </svg>
     );
   }
@@ -833,8 +846,9 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
   if (res.subCat === 'Leaves & Foliage' || res.subCat === 'Leaves & Herbs') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <path d="M30,62 C36,22 74,16 92,22 C88,54 62,64 30,62 Z" fill={c} stroke="#14532d" strokeWidth="1.8" />
-        <path d="M26,66 L82,28" stroke="#ecfccb" strokeWidth="2" strokeOpacity="0.6" />
+        <path d="M26,64 C34,18 78,12 98,20 C92,56 64,68 26,64 Z" fill={c} stroke="#14532d" strokeWidth="2.2" />
+        <path d="M24,68 L88,24" stroke="#ecfccb" strokeWidth="2.5" strokeLinecap="round" />
+        <path d="M52,48 L72,36 M46,58 L68,44" stroke="#14532d" strokeWidth="1.5" strokeOpacity="0.7" />
       </svg>
     );
   }
@@ -842,8 +856,9 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
   if (res.subCat === 'Sap, Resin & Seeds' || res.subCat === 'Roots & Seeds') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <path d="M60,14 C78,34 84,52 60,66 C36,52 42,34 60,14 Z" fill={c} stroke="#451a03" strokeWidth="1.8" />
-        <ellipse cx="54" cy="44" rx="5" ry="9" fill="#ffffff" opacity="0.35" />
+        <path d="M60,12 C80,34 88,54 60,70 C32,54 40,34 60,12 Z" fill={c} stroke="#451a03" strokeWidth="2.2" />
+        <ellipse cx="52" cy="42" rx="7" ry="12" fill="#ffffff" opacity="0.45" />
+        <ellipse cx="68" cy="52" rx="4" ry="7" fill="#ffffff" opacity="0.3" />
       </svg>
     );
   }
@@ -851,9 +866,10 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
   if (res.subCat === 'Gunpowder & Hardware') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <rect x="34" y="20" width="52" height="44" rx="5" fill="#1e293b" stroke={c} strokeWidth="2" />
-        <rect x="30" y="16" width="60" height="10" rx="3" fill={c} />
-        <polygon points="60,34 68,48 52,48" fill="#facc15" />
+        <rect x="30" y="22" width="60" height="44" rx="6" fill="#1e293b" stroke={c} strokeWidth="2.5" />
+        <rect x="26" y="16" width="68" height="12" rx="3" fill={c} stroke="#f8fafc" strokeWidth="1.2" />
+        <polygon points="60,36 72,54 48,54" fill="#facc15" stroke="#ca8a04" strokeWidth="1" />
+        <circle cx="60" cy="45" r="4" fill="#0f172a" />
       </svg>
     );
   }
@@ -861,9 +877,10 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
   if (res.subCat === 'Armorer Fabrics') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <rect x="26" y="22" width="68" height="38" rx="6" fill={c} stroke="#f8fafc" strokeWidth="1.5" />
-        <ellipse cx="86" cy="41" rx="8" ry="19" fill="#0f172a" stroke={c} strokeWidth="2" />
-        <path d="M36,30 L74,30 M36,41 L74,41 M36,52 L74,52" stroke="#0f172a" strokeWidth="1.5" strokeOpacity="0.4" />
+        <rect x="22" y="20" width="74" height="42" rx="6" fill={c} stroke="#f8fafc" strokeWidth="2" />
+        <ellipse cx="90" cy="41" rx="9" ry="21" fill="#0f172a" stroke={c} strokeWidth="2.2" />
+        <path d="M34,30 L78,30 M34,41 L78,41 M34,52 L78,52" stroke="#0f172a" strokeWidth="2" strokeOpacity="0.5" />
+        <circle cx="34" cy="41" r="3" fill="#facc15" />
       </svg>
     );
   }
@@ -871,8 +888,9 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
   if (res.subCat === 'Armor & Medical') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <path d="M40,16 L80,16 L86,44 L60,66 L34,44 Z" fill="#1e293b" stroke={c} strokeWidth="2.5" />
-        <path d="M56,30 L64,30 L64,37 L71,37 L71,45 L64,45 L64,52 L56,52 L56,45 L49,45 L49,37 L56,37 Z" fill={c} />
+        <path d="M36,14 L84,14 L92,44 L60,68 L28,44 Z" fill="#1e293b" stroke={c} strokeWidth="3" />
+        <rect x="52" y="30" width="16" height="24" rx="2" fill={c} stroke="#f8fafc" strokeWidth="1.5" />
+        <rect x="44" y="38" width="32" height="8" rx="2" fill={c} stroke="#f8fafc" strokeWidth="1.5" />
       </svg>
     );
   }
@@ -880,71 +898,73 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
   if (res.cat === 'wood') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <ellipse cx="32" cy="44" rx="14" ry="20" fill="#5c3a21" stroke={c} strokeWidth="2" />
-        <path d="M32,24 L86,20 C96,20 100,60 86,60 L32,64 Z" fill={c} stroke="#451a03" strokeWidth="1.5" />
-        <ellipse cx="86" cy="40" rx="10" ry="20" fill="#fde68a" stroke="#78350f" strokeWidth="2" />
-        <ellipse cx="86" cy="40" rx="5" ry="11" fill="none" stroke="#b45309" strokeWidth="1.5" />
-        <path d="M44,32 L72,30 M40,50 L74,48" stroke="#451a03" strokeWidth="2" opacity="0.5" />
+        <ellipse cx="30" cy="44" rx="14" ry="22" fill="#5c3a21" stroke="#78350f" strokeWidth="2" />
+        <path d="M30,22 L90,18 C102,18 106,60 90,60 L30,66 Z" fill={c} stroke="#451a03" strokeWidth="2" />
+        <ellipse cx="90" cy="39" rx="11" ry="21" fill="#fde68a" stroke="#78350f" strokeWidth="2.5" />
+        <ellipse cx="90" cy="39" rx="6" ry="12" fill="none" stroke="#b45309" strokeWidth="2" />
+        <ellipse cx="90" cy="39" rx="2" ry="4" fill="#451a03" />
+        <path d="M44,30 L78,28 M40,52 L80,50" stroke="#451a03" strokeWidth="2.5" opacity="0.6" />
       </svg>
     );
   }
   if (res.cat === 'mining') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <polygon points="24,62 36,24 68,14 96,34 88,66 44,70" fill="#334155" stroke="#64748b" strokeWidth="2" />
-        <polygon points="48,22 68,14 78,34 52,38" fill={c} opacity="0.9" />
-        <polygon points="62,40 84,32 92,52 68,58" fill={c} stroke="#fff" strokeOpacity="0.5" strokeWidth="1" />
-        <polygon points="34,42 54,38 50,58 30,56" fill={c} opacity="0.75" />
+        <polygon points="22,64 36,22 70,12 100,34 92,68 42,72" fill="#334155" stroke="#94a3b8" strokeWidth="2.5" />
+        <polygon points="46,20 70,12 82,34 50,40" fill={c} opacity="0.95" stroke="#f8fafc" strokeWidth="1.2" />
+        <polygon points="60,38 88,30 96,54 70,62" fill={c} stroke="#f8fafc" strokeWidth="1.5" />
+        <polygon points="32,40 56,36 50,62 28,58" fill={c} opacity="0.8" stroke="#cbd5e1" strokeWidth="1" />
+        <circle cx="74" cy="46" r="4" fill="#ffffff" />
       </svg>
     );
   }
   if (res.cat === 'hemp') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <path d="M60,70 L60,26" stroke="#15803d" strokeWidth="4" strokeLinecap="round" />
-        <path d="M60,44 C40,22 22,26 24,38 C32,46 48,46 60,44 Z" fill={c} stroke="#14532d" strokeWidth="1.5" />
-        <path d="M60,44 C80,22 98,26 96,38 C88,46 72,46 60,44 Z" fill={c} stroke="#14532d" strokeWidth="1.5" />
-        <path d="M60,34 C50,12 70,12 60,34 Z" fill={c} stroke="#14532d" strokeWidth="1.5" />
-        <path d="M60,56 C44,50 32,56 36,64 C46,66 54,62 60,56 Z" fill="#4ade80" />
+        <path d="M60,72 L60,20" stroke="#15803d" strokeWidth="5" strokeLinecap="round" />
+        <path d="M60,42 C38,18 18,22 20,36 C30,46 48,46 60,42 Z" fill={c} stroke="#14532d" strokeWidth="2" />
+        <path d="M60,42 C82,18 102,22 100,36 C90,46 72,46 60,42 Z" fill={c} stroke="#14532d" strokeWidth="2" />
+        <path d="M60,28 C48,8 72,8 60,28 Z" fill={c} stroke="#14532d" strokeWidth="2" />
+        <path d="M60,56 C42,48 28,56 32,66 C44,68 54,64 60,56 Z" fill="#4ade80" stroke="#15803d" strokeWidth="1.5" />
       </svg>
     );
   }
   if (res.cat === 'creature') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <circle cx="60" cy="40" r="24" fill="#1e293b" stroke={c} strokeWidth="2" />
-        <path d="M40,56 L76,24 C84,18 90,26 82,34 L48,62 C40,66 36,60 40,56 Z" fill={c} stroke="#0f172a" strokeWidth="1.5" />
-        <circle cx="42" cy="54" r="6" fill={c} />
-        <circle cx="78" cy="26" r="6" fill={c} />
+        <circle cx="60" cy="40" r="26" fill="#1e293b" stroke={c} strokeWidth="2.5" />
+        <path d="M38,58 L78,22 C88,16 94,26 84,36 L46,64 C38,68 34,62 38,58 Z" fill={c} stroke="#0f172a" strokeWidth="2" />
+        <circle cx="40" cy="56" r="7" fill={c} stroke="#f8fafc" strokeWidth="1" />
+        <circle cx="80" cy="24" r="7" fill={c} stroke="#f8fafc" strokeWidth="1" />
       </svg>
     );
   }
   if (res.cat === 'upgrades') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <rect x="24" y="16" width="72" height="48" rx="6" fill="#0f172a" stroke={c} strokeWidth="2.5" />
-        <polygon points="60,22 76,32 76,48 60,58 44,48 44,32" fill={c} fillOpacity="0.25" stroke={c} strokeWidth="2" />
-        <circle cx="60" cy="40" r="8" fill={c} />
-        <path d="M24,40 L44,40 M76,40 L96,40 M60,16 L60,22 M60,58 L60,64" stroke={c} strokeWidth="2" strokeOpacity="0.7" />
+        <rect x="22" y="14" width="76" height="52" rx="7" fill="#0f172a" stroke={c} strokeWidth="3" />
+        <polygon points="60,20 78,31 78,49 60,60 42,49 42,31" fill={c} fillOpacity="0.3" stroke={c} strokeWidth="2.5" />
+        <circle cx="60" cy="40" r="9" fill={c} stroke="#f8fafc" strokeWidth="1.5" />
+        <path d="M22,40 L42,40 M78,40 L98,40 M60,14 L60,20 M60,60 L60,66" stroke={c} strokeWidth="2.5" strokeOpacity="0.8" />
       </svg>
     );
   }
   if (res.subCat === 'Drone & Jetpack Tech') {
     return (
       <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-        <rect x="28" y="20" width="64" height="40" rx="6" fill="#0f172a" stroke={c} strokeWidth="2.2" />
-        <circle cx="60" cy="40" r="11" fill={c} fillOpacity="0.25" stroke={c} strokeWidth="2" />
-        <circle cx="60" cy="40" r="4" fill={c} />
-        <path d="M22,30 L28,30 M22,50 L28,50 M92,30 L98,30 M92,50 L98,50" stroke={c} strokeWidth="2.5" />
+        <rect x="26" y="18" width="68" height="44" rx="7" fill="#0f172a" stroke={c} strokeWidth="2.5" />
+        <circle cx="60" cy="40" r="13" fill={c} fillOpacity="0.3" stroke={c} strokeWidth="2.2" />
+        <circle cx="60" cy="40" r="5" fill={c} stroke="#ffffff" strokeWidth="1" />
+        <path d="M18,30 L26,30 M18,50 L26,50 M94,30 L102,30 M94,50 L102,50" stroke={c} strokeWidth="3" strokeLinecap="round" />
       </svg>
     );
   }
 
   return (
     <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
-      <rect x="26" y="20" width="68" height="42" rx="6" fill="#1e293b" stroke={c} strokeWidth="2.5" />
-      <polygon points="44,30 76,30 84,41 76,52 44,52 36,41" fill={c} opacity="0.9" stroke="#f8fafc" strokeWidth="1" />
-      <circle cx="60" cy="41" r="7" fill="#0f172a" stroke="#f8fafc" strokeWidth="1.5" />
+      <rect x="24" y="18" width="72" height="44" rx="7" fill="#1e293b" stroke={c} strokeWidth="3" />
+      <polygon points="42,28 78,28 86,40 78,52 42,52 34,40" fill={c} opacity="0.95" stroke="#f8fafc" strokeWidth="1.5" />
+      <circle cx="60" cy="40" r="8" fill="#0f172a" stroke="#f8fafc" strokeWidth="2" />
     </svg>
   );
 };
