@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { BackpackModal } from './components/BackpackModal';
+import { HordeModal } from './components/HordeModal';
 import { IslandCanvas } from './components/IslandCanvas';
 import { WeaponArtwork } from './components/ItemArtwork';
+import { OperationModal } from './components/OperationModal';
 import { ProfileModal } from './components/ProfileModal';
 import { ShopModal } from './components/ShopModal';
 import { UpgradeModal } from './components/UpgradeModal';
@@ -11,22 +13,34 @@ import {
   AFFIX_LIST,
   EDITION_INFO,
   ENERGIZE_LIST,
+  GEAR_DB,
   GUNS_DB,
   MUTATION_CORES,
+  OPERATION_CHAPTER,
   RESOURCES_DB,
+  ZOMBIE_STATS,
+  generateHordeWave,
   getEffectiveWeaponStats,
   getItemDisplayName,
+  getLoadoutBonuses,
   getManorRequirements,
 } from './data/gameData';
 import {
   EnergizeType,
+  GearItem,
+  GearSlot,
+  HordeHudState,
+  HordeSummary,
   ModalType,
   MutationCore,
+  OperationHudState,
+  OperationLootSummary,
   OwnedWeapon,
   PlayerState,
   RecipeItem,
   ToastMessage,
   WeaponEdition,
+  ZombieKind,
 } from './types/game';
 import {
   playBuySound,
@@ -34,6 +48,14 @@ import {
   playCraftDone,
   playReloadSound,
 } from './utils/audio';
+import {
+  LocalTestSaveSlot,
+  createTestSaveSlot,
+  deleteTestSaveSlot,
+  listTestSaveSlots,
+  loadActivePlayerFromLocalDb,
+  saveActivePlayerToLocalDb,
+} from './utils/localDb';
 
 const STORAGE_KEY = 'outpost_island_save_v2';
 
@@ -54,6 +76,9 @@ const DEFAULT_STATE: PlayerState = {
     totalCrafted: 0,
     totalShots: 0,
     totalDamageDealt: 0,
+    operationsCleared: 0,
+    bestHordeWave: 0,
+    totalHordeKills: 0,
   },
   inventory: {
     wood: 12,
@@ -108,6 +133,8 @@ const DEFAULT_STATE: PlayerState = {
     },
   ],
   equippedIdx: 0,
+  ownedGearIds: [],
+  equippedLoadout: {},
 };
 
 function normalizeWeapon(w: Partial<OwnedWeapon>): OwnedWeapon {
@@ -138,24 +165,33 @@ function normalizeWeapon(w: Partial<OwnedWeapon>): OwnedWeapon {
   };
 }
 
+function normalizePlayerState(parsed: Partial<PlayerState>): PlayerState {
+  if (!parsed.ownedWeapons || parsed.ownedWeapons.length === 0) return DEFAULT_STATE;
+  const normalizedWeapons = parsed.ownedWeapons.map(normalizeWeapon);
+  return {
+    ...DEFAULT_STATE,
+    ...parsed,
+    profile: {
+      ...DEFAULT_STATE.profile,
+      ...(parsed.profile || {}),
+      operationsCleared: parsed.profile?.operationsCleared ?? 0,
+      bestHordeWave: parsed.profile?.bestHordeWave ?? 0,
+      totalHordeKills: parsed.profile?.totalHordeKills ?? 0,
+    },
+    inventory: parsed.inventory || DEFAULT_STATE.inventory,
+    ownedWeapons: normalizedWeapons,
+    equippedIdx: Math.min(parsed.equippedIdx ?? 0, normalizedWeapons.length - 1),
+    ownedGearIds: Array.isArray(parsed.ownedGearIds) ? parsed.ownedGearIds : [],
+    equippedLoadout: parsed.equippedLoadout || {},
+  };
+}
+
 function loadSavedState(): PlayerState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_STATE;
     const parsed = JSON.parse(raw) as Partial<PlayerState>;
-    if (!parsed.ownedWeapons || parsed.ownedWeapons.length === 0) return DEFAULT_STATE;
-    const normalizedWeapons = parsed.ownedWeapons.map(normalizeWeapon);
-    return {
-      ...DEFAULT_STATE,
-      ...parsed,
-      profile: {
-        ...DEFAULT_STATE.profile,
-        ...(parsed.profile || {}),
-      },
-      inventory: parsed.inventory || DEFAULT_STATE.inventory,
-      ownedWeapons: normalizedWeapons,
-      equippedIdx: Math.min(parsed.equippedIdx ?? 0, normalizedWeapons.length - 1),
-    };
+    return normalizePlayerState(parsed);
   } catch {
     return DEFAULT_STATE;
   }
@@ -184,9 +220,119 @@ export default function App() {
   const [craftProgress, setCraftProgress] = useState(0);
   const [craftingLabel, setCraftingLabel] = useState('');
 
+  const gearBonuses = getLoadoutBonuses(player.equippedLoadout);
+  const gearDmgMult = 1 + gearBonuses.dmgBonusPct / 100;
+  const maxHp = 100 + player.profile.manorLv * 35 + player.profile.gatherLv * 5 + gearBonuses.hpBonus;
+  const coreMaxHp = 400 + player.profile.manorLv * 80;
+
+  const [operationStage, setOperationStage] = useState<number | null>(null);
+  const [operationHud, setOperationHud] = useState<OperationHudState | null>(null);
+  const [playerHp, setPlayerHp] = useState<number>(maxHp);
+  const [operationSummary, setOperationSummary] = useState<OperationLootSummary | null>(null);
+
+  const [hordeWave, setHordeWave] = useState<number | null>(null);
+  const [hordeCountdown, setHordeCountdown] = useState<number | null>(null);
+  const [hordeHud, setHordeHud] = useState<HordeHudState | null>(null);
+  const [coreHp, setCoreHp] = useState<number>(coreMaxHp);
+  const [hordeSummary, setHordeSummary] = useState<HordeSummary | null>(null);
+  const [testSlots, setTestSlots] = useState<LocalTestSaveSlot[]>([]);
+
   const toastIdRef = useRef(1);
   const playerRef = useRef(player);
   playerRef.current = player;
+  const gearBonusesRef = useRef(gearBonuses);
+  gearBonusesRef.current = gearBonuses;
+  const maxHpRef = useRef(maxHp);
+  maxHpRef.current = maxHp;
+  const coreMaxHpRef = useRef(coreMaxHp);
+  coreMaxHpRef.current = coreMaxHp;
+  const operationStageRef = useRef(operationStage);
+  operationStageRef.current = operationStage;
+  const hordeWaveRef = useRef(hordeWave);
+  hordeWaveRef.current = hordeWave;
+  const nextHordeWaveRef = useRef(1);
+  const stageTimerRef = useRef<number | null>(null);
+  const hordeCountdownTimerRef = useRef<number | null>(null);
+  const dbReadyRef = useRef(false);
+
+  const runLootRef = useRef<OperationLootSummary>({
+    ndEarned: 0,
+    gbEarned: 0,
+    ammoEarned: 0,
+    kills: 0,
+    items: {},
+    victory: false,
+  });
+
+  const hordeRunRef = useRef<{
+    wavesCleared: number;
+    highestWaveReached: number;
+    kills: number;
+    ndEarned: number;
+    gbEarned: number;
+    ammoEarned: number;
+    items: Record<string, number>;
+  }>({
+    wavesCleared: 0,
+    highestWaveReached: 1,
+    kills: 0,
+    ndEarned: 0,
+    gbEarned: 0,
+    ammoEarned: 0,
+    items: {},
+  });
+
+  useEffect(() => {
+    const inCombat = operationStage !== null || hordeWave !== null || hordeCountdown !== null;
+    if (!inCombat) {
+      setPlayerHp(maxHp);
+      setCoreHp(coreMaxHp);
+    } else {
+      setPlayerHp((prev) => Math.min(maxHp, prev));
+      setCoreHp((prev) => Math.min(coreMaxHp, prev));
+    }
+  }, [maxHp, coreMaxHp, operationStage, hordeWave, hordeCountdown]);
+
+  useEffect(() => {
+    return () => {
+      if (stageTimerRef.current !== null) {
+        window.clearTimeout(stageTimerRef.current);
+      }
+      if (hordeCountdownTimerRef.current !== null) {
+        window.clearInterval(hordeCountdownTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const inCombat = operationStage !== null || hordeWave !== null;
+    if (!inCombat || gearBonuses.droneHealPerTick <= 0) return;
+    const timer = window.setInterval(() => {
+      setPlayerHp((prev) => {
+        if (prev <= 0 || prev >= maxHpRef.current) return prev;
+        return Math.min(maxHpRef.current, prev + gearBonuses.droneHealPerTick);
+      });
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [operationStage, hordeWave, gearBonuses.droneHealPerTick]);
+
+  useEffect(() => {
+    let active = true;
+    const hadLocalStorage = Boolean(localStorage.getItem(STORAGE_KEY));
+    Promise.all([listTestSaveSlots(), loadActivePlayerFromLocalDb()]).then(
+      ([slots, dbPlayer]) => {
+        if (!active) return;
+        setTestSlots(slots);
+        if (!hadLocalStorage && dbPlayer && dbPlayer.ownedWeapons?.length) {
+          setPlayer(normalizePlayerState(dbPlayer));
+        }
+        dbReadyRef.current = true;
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -194,6 +340,11 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
+    if (!dbReadyRef.current) return;
+    const t = window.setTimeout(() => {
+      saveActivePlayerToLocalDb(player);
+    }, 450);
+    return () => window.clearTimeout(t);
   }, [player]);
 
   const addToast = useCallback((text: string) => {
@@ -367,6 +518,490 @@ export default function App() {
     [addToast],
   );
 
+  // --- STORY AREA OPERATION HANDLERS ---
+  const handleStartOperation = useCallback(() => {
+    if (hordeWaveRef.current !== null || hordeCountdownTimerRef.current !== null) {
+      addToast('Finish or retreat from Horde Defense before deploying on an Area Operation');
+      return;
+    }
+    if (stageTimerRef.current !== null) {
+      window.clearTimeout(stageTimerRef.current);
+      stageTimerRef.current = null;
+    }
+    runLootRef.current = {
+      ndEarned: 0,
+      gbEarned: 0,
+      ammoEarned: 0,
+      kills: 0,
+      items: {},
+      victory: false,
+    };
+    setOperationSummary(null);
+    setPlayerHp(maxHpRef.current);
+    setOperationStage(1);
+    setActiveModal(null);
+    playCraftDone();
+    addToast('Deployed: Operation Black Mire Signal — Stage 1!');
+  }, [addToast]);
+
+  const handleAbortOperation = useCallback(() => {
+    if (stageTimerRef.current !== null) {
+      window.clearTimeout(stageTimerRef.current);
+      stageTimerRef.current = null;
+    }
+    setOperationStage(null);
+    setOperationHud(null);
+    setPlayerHp(maxHpRef.current);
+    setOperationSummary({
+      ...runLootRef.current,
+      items: { ...runLootRef.current.items },
+      victory: false,
+    });
+    addToast('Evacuated to Camp — field loot secured!');
+  }, [addToast]);
+
+  const handleHitZombie = useCallback(
+    (damage: number, isCrit: boolean, isHeadshot: boolean) => {
+      const xpGain = isHeadshot ? 20 : isCrit ? 15 : 10;
+      let leveled = 0;
+      setPlayer((prev) => {
+        const cRes = applyMasteryXp(prev.profile.combatLv, prev.profile.combatXp, xpGain);
+        if (cRes.leveledUp) leveled = cRes.lv;
+        return {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            combatLv: cRes.lv,
+            combatXp: cRes.xp,
+            totalDamageDealt: prev.profile.totalDamageDealt + damage,
+          },
+        };
+      });
+      const tag = isHeadshot ? 'HEADSHOT' : isCrit ? 'CRIT' : 'HIT';
+      addToast(`${tag} ${damage} DMG`);
+      if (leveled > 0) addToast(`Combat Mastery leveled up to Lv.${leveled}`);
+    },
+    [addToast],
+  );
+
+  const handleZombieKilled = useCallback(
+    (kind: ZombieKind) => {
+      const stats = ZOMBIE_STATS[kind];
+      const inHorde = hordeWaveRef.current !== null || hordeCountdownTimerRef.current !== null;
+      if (inHorde) {
+        hordeRunRef.current.kills += 1;
+      } else {
+        runLootRef.current.kills += 1;
+      }
+      let leveled = 0;
+      setPlayer((prev) => {
+        const cRes = applyMasteryXp(prev.profile.combatLv, prev.profile.combatXp, stats.xp);
+        if (cRes.leveledUp) leveled = cRes.lv;
+        return {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            combatLv: cRes.lv,
+            combatXp: cRes.xp,
+            totalHordeKills: inHorde
+              ? (prev.profile.totalHordeKills || 0) + 1
+              : prev.profile.totalHordeKills || 0,
+          },
+        };
+      });
+      addToast(`Eliminated ${stats.name} · +${stats.xp} Combat EXP (Crate dropped!)`);
+      if (leveled > 0) addToast(`Combat Mastery leveled up to Lv.${leveled}`);
+    },
+    [addToast],
+  );
+
+  const handlePickupCrate = useCallback(
+    (drop: { nd: number; gb: number; ammo: number; itemId: string; qty: number }) => {
+      const bagMult = 1 + gearBonusesRef.current.backpackBonus / 100;
+      const bonusNd = Math.round(drop.nd * bagMult);
+      const bonusGb = Math.round(drop.gb * bagMult);
+
+      if (hordeWaveRef.current !== null || hordeCountdownTimerRef.current !== null) {
+        hordeRunRef.current.ndEarned += bonusNd;
+        hordeRunRef.current.gbEarned += bonusGb;
+        hordeRunRef.current.ammoEarned += drop.ammo;
+        hordeRunRef.current.items[drop.itemId] =
+          (hordeRunRef.current.items[drop.itemId] || 0) + drop.qty;
+      } else {
+        runLootRef.current.ndEarned += bonusNd;
+        runLootRef.current.gbEarned += bonusGb;
+        runLootRef.current.ammoEarned += drop.ammo;
+        runLootRef.current.items[drop.itemId] =
+          (runLootRef.current.items[drop.itemId] || 0) + drop.qty;
+      }
+
+      setPlayer((prev) => ({
+        ...prev,
+        nd: prev.nd + bonusNd,
+        gb: prev.gb + bonusGb,
+        reserveAmmo: prev.reserveAmmo + drop.ammo,
+        inventory: {
+          ...prev.inventory,
+          [drop.itemId]: (prev.inventory[drop.itemId] || 0) + drop.qty,
+        },
+      }));
+      playBuySound();
+      addToast(
+        `Supply Crate: +${drop.qty} ${getItemDisplayName(drop.itemId)}, +${bonusNd} ND, +${bonusGb} GB, +${drop.ammo} Ammo`,
+      );
+    },
+    [addToast],
+  );
+
+  const handleStageCleared = useCallback(
+    (clearedStage: number) => {
+      const stDef = OPERATION_CHAPTER.stages.find((s) => s.stage === clearedStage);
+      if (!stDef) return;
+
+      runLootRef.current.ndEarned += stDef.clearNd;
+      runLootRef.current.gbEarned += stDef.clearGb;
+      stDef.clearDrops.forEach((d) => {
+        runLootRef.current.items[d.id] = (runLootRef.current.items[d.id] || 0) + d.qty;
+      });
+
+      const isFinal = clearedStage >= OPERATION_CHAPTER.stages.length;
+
+      setPlayer((prev) => {
+        const nextInv = { ...prev.inventory };
+        stDef.clearDrops.forEach((d) => {
+          nextInv[d.id] = (nextInv[d.id] || 0) + d.qty;
+        });
+        const cRes = applyMasteryXp(
+          prev.profile.combatLv,
+          prev.profile.combatXp,
+          isFinal ? 100 : 45,
+        );
+        return {
+          ...prev,
+          nd: prev.nd + stDef.clearNd,
+          gb: prev.gb + stDef.clearGb,
+          inventory: nextInv,
+          profile: {
+            ...prev.profile,
+            combatLv: cRes.lv,
+            combatXp: cRes.xp,
+            operationsCleared: isFinal
+              ? (prev.profile.operationsCleared || 0) + 1
+              : prev.profile.operationsCleared || 0,
+          },
+        };
+      });
+
+      playCraftDone();
+
+      if (isFinal) {
+        setOperationStage(null);
+        setOperationHud(null);
+        setPlayerHp(maxHpRef.current);
+        setOperationSummary({
+          ...runLootRef.current,
+          items: { ...runLootRef.current.items },
+          victory: true,
+        });
+        setActiveModal('operation');
+        addToast('Operation Cleared! Bio-Vault rewards unlocked!');
+      } else {
+        const nextStage = clearedStage + 1;
+        setPlayerHp((hp) => Math.min(maxHpRef.current, hp + Math.round(maxHpRef.current * 0.25)));
+        addToast(
+          `Stage ${clearedStage} Cleared (+${stDef.clearNd} ND, +${stDef.clearGb} GB)! Advancing to Stage ${nextStage}...`,
+        );
+        if (stageTimerRef.current !== null) window.clearTimeout(stageTimerRef.current);
+        stageTimerRef.current = window.setTimeout(() => {
+          stageTimerRef.current = null;
+          setOperationStage(nextStage);
+          const nextDef = OPERATION_CHAPTER.stages.find((s) => s.stage === nextStage);
+          if (nextDef) addToast(nextDef.title);
+        }, 1200);
+      }
+    },
+    [addToast],
+  );
+
+  // --- HORDE OUTPOST DEFENSE HANDLERS ---
+  const clearHordeCountdownTimer = useCallback(() => {
+    if (hordeCountdownTimerRef.current !== null) {
+      window.clearInterval(hordeCountdownTimerRef.current);
+      hordeCountdownTimerRef.current = null;
+    }
+  }, []);
+
+  const endHordeRun = useCallback(
+    (reason: 'retreated' | 'core_destroyed' | 'player_down') => {
+      clearHordeCountdownTimer();
+      setHordeWave(null);
+      setHordeCountdown(null);
+      setHordeHud(null);
+      setCoreHp(coreMaxHpRef.current);
+      setPlayerHp(maxHpRef.current);
+      setPlayer((prev) => ({
+        ...prev,
+        profile: {
+          ...prev.profile,
+          bestHordeWave: Math.max(
+            prev.profile.bestHordeWave || 0,
+            hordeRunRef.current.wavesCleared,
+          ),
+        },
+      }));
+      setHordeSummary({
+        ...hordeRunRef.current,
+        items: { ...hordeRunRef.current.items },
+        reason,
+      });
+      setActiveModal('horde');
+    },
+    [clearHordeCountdownTimer],
+  );
+
+  const handleStartHorde = useCallback(() => {
+    if (operationStageRef.current !== null) {
+      addToast('Finish or evacuate Story Operation before starting Horde Defense');
+      return;
+    }
+    clearHordeCountdownTimer();
+    hordeRunRef.current = {
+      wavesCleared: 0,
+      highestWaveReached: 1,
+      kills: 0,
+      ndEarned: 0,
+      gbEarned: 0,
+      ammoEarned: 0,
+      items: {},
+    };
+    nextHordeWaveRef.current = 1;
+    setHordeSummary(null);
+    setHordeCountdown(null);
+    setCoreHp(coreMaxHpRef.current);
+    setPlayerHp(maxHpRef.current);
+    setHordeWave(1);
+    setActiveModal(null);
+    playCraftDone();
+    addToast('Horde Defense initiated! Protect the Outpost Core — Wave 1 incoming!');
+  }, [addToast, clearHordeCountdownTimer]);
+
+  const handleAbortHorde = useCallback(() => {
+    endHordeRun('retreated');
+    addToast('Retreated from Horde Siege — earned rewards kept!');
+  }, [addToast, endHordeRun]);
+
+  const handleLaunchNextWaveNow = useCallback(() => {
+    clearHordeCountdownTimer();
+    const nextWave = nextHordeWaveRef.current;
+    hordeRunRef.current.highestWaveReached = Math.max(
+      hordeRunRef.current.highestWaveReached,
+      nextWave,
+    );
+    setHordeCountdown(null);
+    setHordeWave(nextWave);
+    playCraftDone();
+    addToast(`${generateHordeWave(nextWave).title} incoming!`);
+  }, [addToast, clearHordeCountdownTimer]);
+
+  const handleHordeWaveCleared = useCallback(
+    (clearedWave: number) => {
+      const waveDef = generateHordeWave(clearedWave);
+      hordeRunRef.current.wavesCleared = Math.max(
+        hordeRunRef.current.wavesCleared,
+        clearedWave,
+      );
+      hordeRunRef.current.ndEarned += waveDef.clearNd;
+      hordeRunRef.current.gbEarned += waveDef.clearGb;
+      waveDef.clearDrops.forEach((d) => {
+        hordeRunRef.current.items[d.id] = (hordeRunRef.current.items[d.id] || 0) + d.qty;
+      });
+
+      const xpGain = 40 + clearedWave * 8;
+      let leveled = 0;
+
+      setPlayer((prev) => {
+        const nextInv = { ...prev.inventory };
+        waveDef.clearDrops.forEach((d) => {
+          nextInv[d.id] = (nextInv[d.id] || 0) + d.qty;
+        });
+        const cRes = applyMasteryXp(prev.profile.combatLv, prev.profile.combatXp, xpGain);
+        if (cRes.leveledUp) leveled = cRes.lv;
+        return {
+          ...prev,
+          nd: prev.nd + waveDef.clearNd,
+          gb: prev.gb + waveDef.clearGb,
+          inventory: nextInv,
+          profile: {
+            ...prev.profile,
+            combatLv: cRes.lv,
+            combatXp: cRes.xp,
+            bestHordeWave: Math.max(prev.profile.bestHordeWave || 0, clearedWave),
+          },
+        };
+      });
+
+      setCoreHp((hp) => Math.min(coreMaxHpRef.current, hp + Math.round(coreMaxHpRef.current * 0.1)));
+      setPlayerHp((hp) => Math.min(maxHpRef.current, hp + Math.round(maxHpRef.current * 0.25)));
+      playCraftDone();
+
+      const nextWave = clearedWave + 1;
+      nextHordeWaveRef.current = nextWave;
+      setHordeWave(null);
+      setHordeHud(null);
+      setHordeCountdown(5);
+
+      addToast(
+        `Wave ${clearedWave} Cleared! +${waveDef.clearNd} ND, +${waveDef.clearGb} GB · Wave ${nextWave} in 5s`,
+      );
+      if (leveled > 0) addToast(`Combat Mastery leveled up to Lv.${leveled}`);
+
+      clearHordeCountdownTimer();
+      let secs = 5;
+      hordeCountdownTimerRef.current = window.setInterval(() => {
+        secs -= 1;
+        if (secs <= 0) {
+          clearHordeCountdownTimer();
+          setHordeCountdown(null);
+          hordeRunRef.current.highestWaveReached = Math.max(
+            hordeRunRef.current.highestWaveReached,
+            nextWave,
+          );
+          setHordeWave(nextWave);
+          addToast(`${generateHordeWave(nextWave).title} incoming!`);
+        } else {
+          setHordeCountdown(secs);
+        }
+      }, 1000);
+    },
+    [addToast, clearHordeCountdownTimer],
+  );
+
+  const handleCoreDamaged = useCallback(
+    (dmg: number) => {
+      setCoreHp((prev) => {
+        const next = prev - dmg;
+        if (next <= 0) {
+          window.setTimeout(() => {
+            endHordeRun('core_destroyed');
+            addToast('Outpost Core breached! Siege ended — wave rewards saved.');
+          }, 0);
+          return 0;
+        }
+        return next;
+      });
+    },
+    [addToast, endHordeRun],
+  );
+
+  const handleRepairCore = useCallback(() => {
+    const cap = coreMaxHpRef.current;
+    const curr = playerRef.current;
+    setCoreHp((prevHp) => {
+      if (prevHp >= cap) {
+        addToast('Outpost Core is already at 100% integrity!');
+        return prevHp;
+      }
+      if ((curr.inventory.wood || 0) >= 2 && (curr.inventory.iron_ore || 0) >= 1) {
+        setPlayer((p) => {
+          const nextInv = { ...p.inventory };
+          nextInv.wood -= 2;
+          if (nextInv.wood <= 0) delete nextInv.wood;
+          nextInv.iron_ore -= 1;
+          if (nextInv.iron_ore <= 0) delete nextInv.iron_ore;
+          return { ...p, inventory: nextInv };
+        });
+        playCraftClank();
+        addToast('Reinforced Outpost Core (+150 HP · used 2 Wood, 1 Iron Ore)');
+        return Math.min(cap, prevHp + 150);
+      }
+      if (curr.nd >= 150) {
+        setPlayer((p) => ({ ...p, nd: p.nd - 150 }));
+        playBuySound();
+        addToast('Emergency Core Nano-Weld (+120 HP · -150 ND)');
+        return Math.min(cap, prevHp + 120);
+      }
+      playCraftClank();
+      addToast('Emergency Field Patch on Outpost Core (+65 HP)');
+      return Math.min(cap, prevHp + 65);
+    });
+  }, [addToast]);
+
+  const handlePlayerDamaged = useCallback(
+    (dmg: number) => {
+      const mitigatedDmg = Math.max(
+        1,
+        Math.round(dmg * (1 - gearBonusesRef.current.armorDef / 100)),
+      );
+      setPlayerHp((prev) => {
+        const next = prev - mitigatedDmg;
+        if (next <= 0) {
+          if (hordeWaveRef.current !== null) {
+            window.setTimeout(() => {
+              endHordeRun('player_down');
+              addToast('Overwhelmed by the Horde! Earned rewards saved.');
+            }, 0);
+            return 0;
+          }
+          if (stageTimerRef.current !== null) {
+            window.clearTimeout(stageTimerRef.current);
+            stageTimerRef.current = null;
+          }
+          window.setTimeout(() => {
+            setOperationStage(null);
+            setOperationHud(null);
+            setPlayerHp(maxHpRef.current);
+            setOperationSummary({
+              ...runLootRef.current,
+              items: { ...runLootRef.current.items },
+              victory: false,
+            });
+            setActiveModal('operation');
+            addToast('Knocked down! Evacuated to Camp — field loot kept.');
+          }, 0);
+          return 0;
+        }
+        return next;
+      });
+    },
+    [addToast, endHordeRun],
+  );
+
+  const handleHealPlayer = useCallback(() => {
+    const curr = playerRef.current;
+    const cap = maxHpRef.current;
+    setPlayerHp((prevHp) => {
+      if (prevHp >= cap) {
+        addToast('HP is already full!');
+        return prevHp;
+      }
+      if ((curr.inventory.med_serum || 0) >= 1) {
+        setPlayer((p) => {
+          const nextInv = { ...p.inventory };
+          nextInv.med_serum -= 1;
+          if (nextInv.med_serum <= 0) delete nextInv.med_serum;
+          return { ...p, inventory: nextInv };
+        });
+        playBuySound();
+        addToast('Used Healing Serum (+80 HP)');
+        return Math.min(cap, prevHp + 80);
+      }
+      if ((curr.inventory.berries || 0) >= 2) {
+        setPlayer((p) => {
+          const nextInv = { ...p.inventory };
+          nextInv.berries -= 2;
+          if (nextInv.berries <= 0) delete nextInv.berries;
+          return { ...p, inventory: nextInv };
+        });
+        playBuySound();
+        addToast('Used 2x Berries (+50 HP)');
+        return Math.min(cap, prevHp + 50);
+      }
+      playBuySound();
+      addToast('Applied Emergency Camp Bandage (+45 HP)');
+      return Math.min(cap, prevHp + 45);
+    });
+  }, [addToast]);
+
   const handleConsumeShot = useCallback((): boolean => {
     const curr = playerRef.current;
     const w = curr.ownedWeapons[curr.equippedIdx];
@@ -434,6 +1069,77 @@ export default function App() {
       return { ...prev, equippedIdx: idx };
     });
   }, []);
+
+  const handleEquipGear = useCallback(
+    (gear: GearItem) => {
+      setPlayer((prev) => {
+        const prevLoadout = prev.equippedLoadout || {};
+        const nextLoadout = { ...prevLoadout };
+        if (gear.slot === 'armor') nextLoadout.armorId = gear.id;
+        else if (gear.slot === 'drone') nextLoadout.droneId = gear.id;
+        else if (gear.slot === 'pendant') nextLoadout.pendantId = gear.id;
+        else nextLoadout.bagId = gear.id;
+        return {
+          ...prev,
+          ownedGearIds: (prev.ownedGearIds || []).includes(gear.id)
+            ? prev.ownedGearIds
+            : [...(prev.ownedGearIds || []), gear.id],
+          equippedLoadout: nextLoadout,
+        };
+      });
+      playBuySound();
+      addToast(`Equipped ${gear.name}`);
+    },
+    [addToast],
+  );
+
+  const handleUnequipGearSlot = useCallback(
+    (slot: GearSlot) => {
+      setPlayer((prev) => {
+        const nextLoadout = { ...(prev.equippedLoadout || {}) };
+        if (slot === 'armor') delete nextLoadout.armorId;
+        else if (slot === 'drone') delete nextLoadout.droneId;
+        else if (slot === 'pendant') delete nextLoadout.pendantId;
+        else delete nextLoadout.bagId;
+        return { ...prev, equippedLoadout: nextLoadout };
+      });
+      addToast('Gear unequipped');
+    },
+    [addToast],
+  );
+
+  const handleBuyGear = (id: string) => {
+    const gear = GEAR_DB.find((g) => g.id === id);
+    if (!gear) return;
+    if ((player.ownedGearIds || []).includes(gear.id)) {
+      handleEquipGear(gear);
+      return;
+    }
+    if (gear.currency === 'ND' && player.nd < gear.price) {
+      addToast('Not enough New Dollars');
+      return;
+    }
+    if (gear.currency === 'GB' && player.gb < gear.price) {
+      addToast('Not enough Gold Bars');
+      return;
+    }
+    setPlayer((prev) => {
+      const nextLoadout = { ...(prev.equippedLoadout || {}) };
+      if (gear.slot === 'armor') nextLoadout.armorId = gear.id;
+      else if (gear.slot === 'drone') nextLoadout.droneId = gear.id;
+      else if (gear.slot === 'pendant') nextLoadout.pendantId = gear.id;
+      else nextLoadout.bagId = gear.id;
+      return {
+        ...prev,
+        nd: gear.currency === 'ND' ? prev.nd - gear.price : prev.nd,
+        gb: gear.currency === 'GB' ? prev.gb - gear.price : prev.gb,
+        ownedGearIds: [...(prev.ownedGearIds || []), gear.id],
+        equippedLoadout: nextLoadout,
+      };
+    });
+    playBuySound();
+    addToast(`Purchased & equipped ${gear.name}`);
+  };
 
   const handleBuyGunOrSupply = (
     id: string,
@@ -636,6 +1342,8 @@ export default function App() {
           let nextReserveAmmo = prev.reserveAmmo;
           let nextWeapons = [...prev.ownedWeapons];
           let nextEquippedIdx = prev.equippedIdx;
+          let nextOwnedGearIds = [...(prev.ownedGearIds || [])];
+          const nextEquippedLoadout = { ...(prev.equippedLoadout || {}) };
 
           if (recipe.outType === 'resource') {
             nextInv[recipe.id] =
@@ -646,6 +1354,17 @@ export default function App() {
             nextWeapons = nextWeapons.map((w, idx) =>
               idx === prev.equippedIdx ? { ...w, dur: 100 } : w,
             );
+          } else if (recipe.outType === 'gear') {
+            const gearData = GEAR_DB.find((g) => g.id === recipe.id);
+            if (gearData) {
+              if (!nextOwnedGearIds.includes(gearData.id)) {
+                nextOwnedGearIds = [...nextOwnedGearIds, gearData.id];
+              }
+              if (gearData.slot === 'armor') nextEquippedLoadout.armorId = gearData.id;
+              else if (gearData.slot === 'drone') nextEquippedLoadout.droneId = gearData.id;
+              else if (gearData.slot === 'pendant') nextEquippedLoadout.pendantId = gearData.id;
+              else nextEquippedLoadout.bagId = gearData.id;
+            }
           } else if (recipe.outType === 'weapon') {
             const gunData = GUNS_DB.find((g) => g.id === recipe.id);
             if (gunData) {
@@ -704,6 +1423,8 @@ export default function App() {
             reserveAmmo: nextReserveAmmo,
             ownedWeapons: nextWeapons,
             equippedIdx: nextEquippedIdx,
+            ownedGearIds: nextOwnedGearIds,
+            equippedLoadout: nextEquippedLoadout,
             profile: {
               ...prev.profile,
               craftLv: cRes.lv,
@@ -1207,14 +1928,95 @@ export default function App() {
     addToast(`Manor evolved to Lv.${p.manorLv + 1} (+2% All Weapon Evo DMG)`);
   };
 
+  const handleSaveTestSlot = async (label: string) => {
+    await createTestSaveSlot(label, playerRef.current);
+    const updated = await listTestSaveSlots();
+    setTestSlots(updated);
+    playCraftDone();
+    addToast(`Saved "${label.trim() || 'Test Snapshot'}" to local database`);
+  };
+
+  const handleLoadTestSlot = (slot: LocalTestSaveSlot) => {
+    if (stageTimerRef.current !== null) {
+      window.clearTimeout(stageTimerRef.current);
+      stageTimerRef.current = null;
+    }
+    clearHordeCountdownTimer();
+    setOperationStage(null);
+    setOperationHud(null);
+    setHordeWave(null);
+    setHordeCountdown(null);
+    setHordeHud(null);
+    const hydrated = normalizePlayerState(slot.data);
+    setPlayer(hydrated);
+    const loadedMaxHp =
+      100 +
+      hydrated.profile.manorLv * 35 +
+      hydrated.profile.gatherLv * 5 +
+      getLoadoutBonuses(hydrated.equippedLoadout).hpBonus;
+    const loadedCoreHp = 400 + hydrated.profile.manorLv * 80;
+    setPlayerHp(loadedMaxHp);
+    setCoreHp(loadedCoreHp);
+    playBuySound();
+    addToast(`Loaded local snapshot "${slot.label}"`);
+  };
+
+  const handleDeleteTestSlot = async (id: string) => {
+    await deleteTestSaveSlot(id);
+    const updated = await listTestSaveSlots();
+    setTestSlots(updated);
+    addToast('Deleted local snapshot');
+  };
+
+  const handleGrantTestPack = () => {
+    setPlayer((prev) => ({
+      ...prev,
+      nd: prev.nd + 25000,
+      gb: prev.gb + 25000,
+      reserveAmmo: prev.reserveAmmo + 500,
+      inventory: {
+        ...prev.inventory,
+        med_serum: (prev.inventory.med_serum || 0) + 10,
+        formula_shard: (prev.inventory.formula_shard || 0) + 10,
+        mech_material: (prev.inventory.mech_material || 0) + 10,
+        manor_blueprint: (prev.inventory.manor_blueprint || 0) + 8,
+        pig_iron: (prev.inventory.pig_iron || 0) + 20,
+        wood: (prev.inventory.wood || 0) + 30,
+        stone: (prev.inventory.stone || 0) + 30,
+        ballistic_lining: (prev.inventory.ballistic_lining || 0) + 8,
+        drone_chip: (prev.inventory.drone_chip || 0) + 6,
+        drone_rotor: (prev.inventory.drone_rotor || 0) + 8,
+        pendant_relic: (prev.inventory.pendant_relic || 0) + 6,
+        jet_nozzle: (prev.inventory.jet_nozzle || 0) + 6,
+        antigrav_cell: (prev.inventory.antigrav_cell || 0) + 4,
+      },
+    }));
+    playBuySound();
+    addToast('Test Kit granted (+25k ND/GB, +500 Ammo, Serums & Gear Mats)');
+  };
+
   const handleResetSandbox = () => {
+    if (stageTimerRef.current !== null) {
+      window.clearTimeout(stageTimerRef.current);
+      stageTimerRef.current = null;
+    }
+    clearHordeCountdownTimer();
+    setOperationStage(null);
+    setOperationHud(null);
+    setOperationSummary(null);
+    setHordeWave(null);
+    setHordeCountdown(null);
+    setHordeHud(null);
+    setHordeSummary(null);
     setPlayer(DEFAULT_STATE);
     localStorage.removeItem(STORAGE_KEY);
+    saveActivePlayerToLocalDb(DEFAULT_STATE);
     addToast('Sandbox state reset to starter loadout');
   };
 
   const hotbarSlots = Array.from({ length: 8 }, (_, i) => player.ownedWeapons[i] || null);
   const equippedStats = getEffectiveWeaponStats(equippedWeapon, player.profile.manorLv);
+  const coreHpRatio = coreMaxHp > 0 ? Math.max(0, Math.min(1, coreHp / coreMaxHp)) : 1;
 
   return (
     <div className="relative w-full h-full overflow-hidden select-none bg-slate-950">
@@ -1224,10 +2026,32 @@ export default function App() {
         manorLv={player.profile.manorLv}
         modalOpen={activeModal !== null}
         reserveAmmo={player.reserveAmmo}
+        operationStage={operationStage}
+        operationsCleared={player.profile.operationsCleared || 0}
+        hordeWave={hordeWave}
+        coreHpRatio={coreHpRatio}
+        gearDmgMult={gearDmgMult}
+        gearCritBonus={gearBonuses.critBonus}
+        moveSpeedMult={gearBonuses.speedMult}
+        jumpBonus={gearBonuses.jumpBonus}
+        hasJetpack={gearBonuses.hasJetpack}
+        droneDps={gearBonuses.droneDps}
+        droneColor={gearBonuses.droneColor}
         onChopTree={handleChopTree}
         onMineRock={handleMineRock}
         onHarvestBush={handleHarvestBush}
         onHitTarget={handleHitTarget}
+        onHitZombie={handleHitZombie}
+        onZombieKilled={handleZombieKilled}
+        onPickupCrate={handlePickupCrate}
+        onStageCleared={handleStageCleared}
+        onHordeWaveCleared={handleHordeWaveCleared}
+        onPlayerDamaged={handlePlayerDamaged}
+        onCoreDamaged={handleCoreDamaged}
+        onOperationHudUpdate={setOperationHud}
+        onHordeHudUpdate={setHordeHud}
+        onHealPlayer={handleHealPlayer}
+        onRepairCore={handleRepairCore}
         onConsumeShot={handleConsumeShot}
         onOpenModal={setActiveModal}
         onCloseModals={() => setActiveModal(null)}
@@ -1266,6 +2090,18 @@ export default function App() {
             </span>
             <span className="text-slate-600" aria-hidden="true">·</span>
             <span className="text-sky-400 font-semibold">Ammo {player.reserveAmmo}</span>
+            <span className="text-slate-600" aria-hidden="true">·</span>
+            <span className="text-rose-400 font-semibold">
+              Ops {player.profile.operationsCleared || 0}x
+            </span>
+            {(player.profile.bestHordeWave || 0) > 0 && (
+              <>
+                <span className="text-slate-600" aria-hidden="true">·</span>
+                <span className="text-orange-400 font-semibold">
+                  Best Wave {player.profile.bestHordeWave}
+                </span>
+              </>
+            )}
           </div>
 
           <div className="mt-1 flex items-center gap-3 flex-wrap text-[11px] font-mono-num text-slate-300">
@@ -1280,12 +2116,31 @@ export default function App() {
             <span className="text-red-400">
               Combat Lv.{player.profile.combatLv} ({player.profile.combatXp}/100)
             </span>
+            {gearBonuses.armorDef > 0 && (
+              <>
+                <span className="text-slate-600" aria-hidden="true">·</span>
+                <span className="text-sky-300">DEF {gearBonuses.armorDef}%</span>
+              </>
+            )}
+            {gearBonuses.droneDps > 0 && (
+              <>
+                <span className="text-slate-600" aria-hidden="true">·</span>
+                <span className="text-cyan-300">Drone {gearBonuses.droneDps} DPS</span>
+              </>
+            )}
+            {gearBonuses.hasJetpack && (
+              <>
+                <span className="text-slate-600" aria-hidden="true">·</span>
+                <span className="text-violet-300">Jetpack [Space]</span>
+              </>
+            )}
           </div>
 
           {showControls && (
             <p className="mt-1.5 text-[11px] text-slate-400 leading-relaxed">
               Click or Right-Drag to Look · WASD Move · Space Jump · 1-8 Equip · E Shop · C
-              Workbench · U Gun Skins &amp; Upgrade · M Manor &amp; Profile · B Bag · R Reload
+              Workbench · O Area Op · G Horde · V Repair Core · H Heal · U Upgrade · M Manor · B
+              Bag · R Reload
             </p>
           )}
         </div>
@@ -1307,6 +2162,24 @@ export default function App() {
                 Show Help
               </>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveModal('horde')}
+            className="px-3 py-2 rounded-md text-xs font-bold bg-orange-600 hover:bg-orange-500 border border-orange-400/60 text-white whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {hordeWave !== null
+              ? `Horde W${hordeWave}`
+              : hordeCountdown !== null
+              ? `Horde (${hordeCountdown}s)`
+              : 'Horde (G)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveModal('operation')}
+            className="px-3 py-2 rounded-md text-xs font-bold bg-rose-700 hover:bg-rose-600 border border-rose-500/60 text-white whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {operationStage !== null ? `Area Op (${operationStage}/4)` : 'Area Op (O)'}
           </button>
           <button
             type="button"
@@ -1345,6 +2218,206 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {/* Active Infected Horde Defense Banner */}
+      {(hordeWave !== null || hordeCountdown !== null) && !activeModal && (() => {
+        const displayWave = hordeWave ?? nextHordeWaveRef.current;
+        const waveDef = generateHordeWave(displayWave);
+        const hpPct = Math.max(0, Math.min(100, Math.round((playerHp / maxHp) * 100)));
+        const corePct = Math.max(0, Math.min(100, Math.round((coreHp / coreMaxHp) * 100)));
+        const bossPct =
+          hordeHud?.bossMaxHp && hordeHud.bossHp !== undefined
+            ? Math.max(0, Math.min(100, Math.round((hordeHud.bossHp / hordeHud.bossMaxHp) * 100)))
+            : null;
+        return (
+          <div className="pointer-events-none fixed top-24 sm:top-20 left-1/2 -translate-x-1/2 z-20 w-[92vw] max-w-2xl bg-slate-950/92 border border-orange-500/70 rounded-lg px-4 py-2.5 shadow-xl space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs sm:text-sm font-bold text-orange-400">
+                {hordeCountdown !== null
+                  ? `Wave Cleared · Next Wave ${displayWave} in ${hordeCountdown}s`
+                  : waveDef.title}
+              </span>
+              <div className="pointer-events-auto flex items-center gap-2">
+                {hordeCountdown !== null ? (
+                  <button
+                    type="button"
+                    onClick={handleLaunchNextWaveNow}
+                    className="px-2.5 py-1 rounded text-[11px] font-bold bg-orange-600 hover:bg-orange-500 text-white whitespace-nowrap cursor-pointer"
+                  >
+                    Send Wave {displayWave} Now
+                  </button>
+                ) : (
+                  <span className="text-xs font-mono-num text-amber-300 font-semibold">
+                    Hostiles Left: {hordeHud ? hordeHud.aliveCount : 0} /{' '}
+                    {hordeHud ? hordeHud.totalCount : 0}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {bossPct !== null && hordeHud?.bossName && (
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] font-mono-num text-rose-300 font-bold">
+                  <span>HORDE BOSS: {hordeHud.bossName}</span>
+                  <span>
+                    {hordeHud.bossHp} / {hordeHud.bossMaxHp}
+                  </span>
+                </div>
+                <div className="w-full h-2 bg-slate-900 rounded overflow-hidden border border-rose-900/70">
+                  <div
+                    className="h-full bg-rose-500 transition-all duration-150"
+                    style={{ width: `${bossPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="pointer-events-auto grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-800/80">
+              <div className="flex items-center gap-2">
+                <div className="flex-1 space-y-1">
+                  <div className="flex justify-between text-[11px] font-mono-num">
+                    <span className="text-sky-400 font-bold">
+                      Outpost Core: {coreHp} / {coreMaxHp}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-900 rounded overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-150 ${
+                        corePct > 50 ? 'bg-sky-400' : corePct > 25 ? 'bg-amber-400' : 'bg-rose-500'
+                      }`}
+                      style={{ width: `${corePct}%` }}
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRepairCore}
+                  className="px-2.5 py-1 rounded text-[11px] font-bold bg-sky-700 hover:bg-sky-600 text-white whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Repair (V)
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="flex-1 space-y-1">
+                  <div className="flex justify-between text-[11px] font-mono-num">
+                    <span className="text-emerald-400 font-bold">
+                      Survivor HP: {playerHp} / {maxHp}
+                    </span>
+                    <span className="text-slate-400">
+                      Serums: {player.inventory.med_serum || 0}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-900 rounded overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-150 ${
+                        hpPct > 45 ? 'bg-emerald-500' : hpPct > 20 ? 'bg-amber-400' : 'bg-rose-500'
+                      }`}
+                      style={{ width: `${hpPct}%` }}
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleHealPlayer}
+                  className="px-2.5 py-1 rounded text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Heal (H)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveModal('horde')}
+                  className="px-2.5 py-1 rounded text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Defense (G)
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Active Story Operation Banner */}
+      {operationStage !== null && !activeModal && (() => {
+        const stDef = OPERATION_CHAPTER.stages.find((s) => s.stage === operationStage);
+        if (!stDef) return null;
+        const hpPct = Math.max(0, Math.min(100, Math.round((playerHp / maxHp) * 100)));
+        const bossPct =
+          operationHud?.bossMaxHp && operationHud.bossHp !== undefined
+            ? Math.max(0, Math.min(100, Math.round((operationHud.bossHp / operationHud.bossMaxHp) * 100)))
+            : null;
+        return (
+          <div className="pointer-events-none fixed top-24 sm:top-20 left-1/2 -translate-x-1/2 z-20 w-[92vw] max-w-xl bg-slate-950/92 border border-rose-500/70 rounded-lg px-4 py-2.5 shadow-xl space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs sm:text-sm font-bold text-rose-400">
+                {stDef.title}
+              </span>
+              <span className="text-xs font-mono-num text-amber-300 font-semibold">
+                Hostiles Left: {operationHud ? operationHud.aliveCount : 0} /{' '}
+                {operationHud ? operationHud.totalCount : 0}
+              </span>
+            </div>
+
+            <p className="text-[11px] sm:text-xs text-slate-300 italic leading-snug">
+              {stDef.radioMsg}
+            </p>
+
+            {bossPct !== null && operationHud?.bossName && (
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] font-mono-num text-rose-300 font-bold">
+                  <span>BOSS: {operationHud.bossName}</span>
+                  <span>
+                    {operationHud.bossHp} / {operationHud.bossMaxHp}
+                  </span>
+                </div>
+                <div className="w-full h-2 bg-slate-900 rounded overflow-hidden border border-rose-900/70">
+                  <div
+                    className="h-full bg-rose-500 transition-all duration-150"
+                    style={{ width: `${bossPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="pointer-events-auto flex items-center justify-between gap-3 pt-1 border-t border-slate-800/80">
+              <div className="flex-1 space-y-1">
+                <div className="flex justify-between text-[11px] font-mono-num">
+                  <span className="text-emerald-400 font-bold">
+                    Survivor HP: {playerHp} / {maxHp}
+                  </span>
+                  <span className="text-slate-400">
+                    Serums: {player.inventory.med_serum || 0}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-slate-900 rounded overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-150 ${
+                      hpPct > 45 ? 'bg-emerald-500' : hpPct > 20 ? 'bg-amber-400' : 'bg-rose-500'
+                    }`}
+                    style={{ width: `${hpPct}%` }}
+                  />
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleHealPlayer}
+                  className="px-2.5 py-1 rounded text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap cursor-pointer"
+                >
+                  Heal (H)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveModal('operation')}
+                  className="px-2.5 py-1 rounded text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 whitespace-nowrap cursor-pointer"
+                >
+                  Briefing (O)
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Contextual Interaction Prompt */}
       {promptText && !activeModal && (
@@ -1433,7 +2506,11 @@ export default function App() {
           gb={player.gb}
           inventory={player.inventory}
           ownedWeapons={player.ownedWeapons}
+          ownedGearIds={player.ownedGearIds || []}
+          equippedLoadout={player.equippedLoadout || {}}
           onBuyGunOrSupply={handleBuyGunOrSupply}
+          onBuyGear={handleBuyGear}
+          onEquipGear={handleEquipGear}
           onBuyResource={handleBuyResource}
           onSellResource={handleSellResource}
           onAddSandboxFunds={handleAddSandboxFunds}
@@ -1486,10 +2563,15 @@ export default function App() {
           gb={player.gb}
           inventory={player.inventory}
           ownedGunsCount={player.ownedWeapons.filter((w) => w.mag > 0).length}
+          testSlots={testSlots}
           onRename={handleRenameProfile}
           onUpgradeManor={handleUpgradeManor}
           onTrainMasteries={handleTrainMasteries}
           onBuyMissingManorMats={handleBuyMissingManorMats}
+          onSaveTestSlot={handleSaveTestSlot}
+          onLoadTestSlot={handleLoadTestSlot}
+          onDeleteTestSlot={handleDeleteTestSlot}
+          onGrantTestPack={handleGrantTestPack}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -1499,8 +2581,49 @@ export default function App() {
           ownedWeapons={player.ownedWeapons}
           equippedIdx={player.equippedIdx}
           inventory={player.inventory}
+          ownedGearIds={player.ownedGearIds || []}
+          equippedLoadout={player.equippedLoadout || {}}
           onEquipWeapon={handleSelectSlot}
+          onEquipGear={handleEquipGear}
+          onUnequipGearSlot={handleUnequipGearSlot}
           onResetSandbox={handleResetSandbox}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'operation' && (
+        <OperationModal
+          activeStage={operationStage}
+          operationsCleared={player.profile.operationsCleared || 0}
+          maxHp={maxHp}
+          equippedWeapon={equippedWeapon}
+          equippedAp={equippedStats.attackPower}
+          reserveAmmo={player.reserveAmmo}
+          lastSummary={operationSummary}
+          onStartOperation={handleStartOperation}
+          onAbortOperation={handleAbortOperation}
+          onOpenShop={() => setActiveModal('shop')}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'horde' && (
+        <HordeModal
+          activeWave={hordeWave ?? (hordeCountdown !== null ? nextHordeWaveRef.current : null)}
+          bestWave={player.profile.bestHordeWave || 0}
+          totalHordeKills={player.profile.totalHordeKills || 0}
+          coreHp={coreHp}
+          coreMaxHp={coreMaxHp}
+          maxHp={maxHp}
+          equippedWeapon={equippedWeapon}
+          equippedAp={equippedStats.attackPower}
+          reserveAmmo={player.reserveAmmo}
+          operationActive={operationStage !== null}
+          lastSummary={hordeSummary}
+          onStartHorde={handleStartHorde}
+          onAbortHorde={handleAbortHorde}
+          onRepairCore={handleRepairCore}
+          onOpenShop={() => setActiveModal('shop')}
           onClose={() => setActiveModal(null)}
         />
       )}

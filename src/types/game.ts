@@ -10,11 +10,21 @@ export type ResourceCategory =
   | 'workables'
   | 'upgrades';
 
-export type ShopTab = 'guns' | ResourceCategory | 'sell';
+export type GearSlot = 'armor' | 'drone' | 'pendant' | 'flying_bag';
 
-export type BenchTab = 'workables' | 'weapons' | 'supplies';
+export type ShopTab = 'guns' | 'gear' | ResourceCategory | 'sell';
 
-export type ModalType = 'shop' | 'bench' | 'bag' | 'upgrade' | 'profile' | null;
+export type BenchTab = 'workables' | 'weapons' | 'gear' | 'supplies';
+
+export type ModalType =
+  | 'shop'
+  | 'bench'
+  | 'bag'
+  | 'upgrade'
+  | 'profile'
+  | 'operation'
+  | 'horde'
+  | null;
 
 export type WeaponEdition =
   | 'standard'
@@ -109,10 +119,39 @@ export interface ResourceItem {
   hex: string;
 }
 
+export interface GearItem {
+  id: string;
+  name: string;
+  slot: GearSlot;
+  subType: string;
+  rarity: RarityTier;
+  currency: CurrencyType;
+  price: number;
+  hpBonus?: number;
+  armorDef?: number;
+  dmgBonusPct?: number;
+  critBonus?: number;
+  droneDps?: number;
+  droneHealPerTick?: number;
+  droneColor?: string;
+  speedMult?: number;
+  jumpBonus?: number;
+  hasJetpack?: boolean;
+  backpackBonus?: number;
+  desc: string;
+}
+
+export interface EquippedLoadout {
+  armorId?: string;
+  droneId?: string;
+  pendantId?: string;
+  bagId?: string;
+}
+
 export interface RecipeItem {
   id: string;
   cat: BenchTab;
-  outType: 'resource' | 'weapon' | 'ammo' | 'repair';
+  outType: 'resource' | 'weapon' | 'gear' | 'ammo' | 'repair';
   outQty?: number;
   xp: number;
   time: number;
@@ -138,6 +177,73 @@ export interface SurvivorProfile {
   totalCrafted: number;
   totalShots: number;
   totalDamageDealt: number;
+  operationsCleared?: number;
+  bestHordeWave?: number;
+  totalHordeKills?: number;
+}
+
+export type ZombieKind = 'walker' | 'sprinter' | 'armored' | 'boss';
+
+export interface OperationStageDef {
+  stage: number;
+  title: string;
+  radioMsg: string;
+  enemies: { kind: ZombieKind; count: number }[];
+  clearNd: number;
+  clearGb: number;
+  clearDrops: { id: string; qty: number }[];
+}
+
+export interface OperationHudState {
+  stage: number;
+  aliveCount: number;
+  totalCount: number;
+  bossName?: string;
+  bossHp?: number;
+  bossMaxHp?: number;
+}
+
+export interface OperationLootSummary {
+  ndEarned: number;
+  gbEarned: number;
+  ammoEarned: number;
+  kills: number;
+  items: Record<string, number>;
+  victory: boolean;
+}
+
+export interface HordeWaveSpec {
+  wave: number;
+  title: string;
+  isBossWave: boolean;
+  hpMult: number;
+  speedMult: number;
+  dmgMult: number;
+  enemies: { kind: ZombieKind; count: number }[];
+  clearNd: number;
+  clearGb: number;
+  clearDrops: { id: string; qty: number }[];
+}
+
+export interface HordeHudState {
+  wave: number;
+  aliveCount: number;
+  totalCount: number;
+  isBossWave: boolean;
+  bossName?: string;
+  bossHp?: number;
+  bossMaxHp?: number;
+}
+
+export interface HordeSummary {
+  wavesCleared: number;
+  highestWaveReached: number;
+  kills: number;
+  ndEarned: number;
+  gbEarned: number;
+  ammoEarned: number;
+  items: Record<string, number>;
+  reason: 'core_destroyed' | 'player_down' | 'retreated';
 }
 
 export interface PlayerState {
@@ -148,4 +254,6 @@ export interface PlayerState {
   inventory: Record<string, number>;
   ownedWeapons: OwnedWeapon[];
   equippedIdx: number;
+  ownedGearIds?: string[];
+  equippedLoadout?: EquippedLoadout;
 }

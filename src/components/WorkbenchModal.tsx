@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Search, X } from 'lucide-react';
-import { GUNS_DB, RECIPES_DB, RESOURCES_DB, getItemDisplayName } from '../data/gameData';
+import { GEAR_DB, GUNS_DB, RECIPES_DB, RESOURCES_DB, getItemDisplayName } from '../data/gameData';
 import { BenchTab, RecipeItem } from '../types/game';
-import { getRarityBorderClass, ResourceArtwork, WeaponArtwork } from './ItemArtwork';
+import { GearArtwork, getRarityBorderClass, ResourceArtwork, WeaponArtwork } from './ItemArtwork';
 
 interface WorkbenchModalProps {
   craftLv: number;
@@ -19,6 +19,7 @@ interface WorkbenchModalProps {
 const BENCH_TABS: { key: BenchTab; label: string }[] = [
   { key: 'workables', label: 'Make Workables' },
   { key: 'weapons', label: 'Make Firearms' },
+  { key: 'gear', label: 'Armor, Drone & Bags' },
   { key: 'supplies', label: 'Ammo & Repair' },
 ];
 
@@ -126,8 +127,11 @@ export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
             const name = getItemDisplayName(r.id);
             const resObj = RESOURCES_DB.find((x) => x.id === r.id);
             const gunObj = GUNS_DB.find((x) => x.id === r.id);
+            const gearObj = GEAR_DB.find((x) => x.id === r.id);
             const rarityCls = gunObj
               ? getRarityBorderClass(gunObj.rarity)
+              : gearObj
+              ? getRarityBorderClass(gearObj.rarity)
               : resObj
               ? getRarityBorderClass(resObj.tier)
               : 'border-t-slate-400';
@@ -144,6 +148,8 @@ export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
                   <div className="h-20 rounded-md bg-slate-950 border border-slate-800 flex items-center justify-center p-2">
                     {gunObj ? (
                       <WeaponArtwork id={gunObj.id} uid="bench" />
+                    ) : gearObj ? (
+                      <GearArtwork gear={gearObj} />
                     ) : resObj ? (
                       <ResourceArtwork res={resObj} />
                     ) : null}
@@ -186,7 +192,7 @@ export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
                   >
                     Craft x1
                   </button>
-                  {r.outType !== 'weapon' && (
+                  {r.outType !== 'weapon' && r.outType !== 'gear' && (
                     <button
                       type="button"
                       disabled={!craft5}

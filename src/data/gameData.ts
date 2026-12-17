@@ -1,13 +1,18 @@
 import {
   EnergizeType,
+  EquippedLoadout,
+  GearItem,
   GunItem,
+  HordeWaveSpec,
   MutationCore,
+  OperationStageDef,
   OwnedWeapon,
   RecipeItem,
   ResourceItem,
   ShopTab,
   WeaponAffix,
   WeaponEdition,
+  ZombieKind,
 } from '../types/game';
 
 export const SHOP_SUBCATEGORIES: Record<ShopTab, string[]> = {
@@ -22,6 +27,13 @@ export const SHOP_SUBCATEGORIES: Record<ShopTab, string[]> = {
     'Heavy & Evolved',
     'Melee & Shields',
     'Ammo & Kits',
+  ],
+  gear: [
+    'All',
+    'Body Armor & Helmets',
+    'Tactical Drones',
+    'Pendants & Charms',
+    'Flying Bags & Jetpacks',
   ],
   upgrades: ['All', 'Formula & Chips', 'Upgrade Parts', 'Coatings & Fabrics'],
   wood: ['All', 'Timber & Logs', 'Branches & Twigs', 'Leaves & Foliage', 'Sap, Resin & Seeds'],
@@ -50,9 +62,282 @@ export const SHOP_SUBCATEGORIES: Record<ShopTab, string[]> = {
     'Armorer Fabrics',
     'Polymers & Composites',
     'Armor & Medical',
+    'Drone & Jetpack Tech',
   ],
   sell: ['All'],
 };
+
+export const GEAR_DB: GearItem[] = [
+  // ================= BODY ARMOR & HELMETS =================
+  {
+    id: 'police_jacket',
+    name: 'Police Kevlar Jacket',
+    slot: 'armor',
+    subType: 'Body Armor & Helmets',
+    rarity: 'common',
+    currency: 'ND',
+    price: 650,
+    hpBonus: 80,
+    armorDef: 10,
+    desc: 'Standard Hope 101 patrol vest boosting max HP and absorbing light zombie scratches.',
+  },
+  {
+    id: 'crimson_armor',
+    name: 'Crimson Tactical Armor',
+    slot: 'armor',
+    subType: 'Body Armor & Helmets',
+    rarity: 'rare',
+    currency: 'GB',
+    price: 2800,
+    hpBonus: 160,
+    armorDef: 18,
+    desc: 'Reinforced crimson combat vest engineered for early Area Operations.',
+  },
+  {
+    id: 'black_devil_armor',
+    name: 'Black Devil Armor',
+    slot: 'armor',
+    subType: 'Body Armor & Helmets',
+    rarity: 'epic',
+    currency: 'GB',
+    price: 5200,
+    hpBonus: 260,
+    armorDef: 26,
+    desc: 'Classic LifeAfter ceramic-lined stealth coat with strong melee mitigation.',
+  },
+  {
+    id: 'blue_assault_armor',
+    name: 'Blue Assault Armor',
+    slot: 'armor',
+    subType: 'Body Armor & Helmets',
+    rarity: 'epic',
+    currency: 'GB',
+    price: 7400,
+    hpBonus: 360,
+    armorDef: 32,
+    desc: 'Heavy riot-plated exo-vest built to endure Armored Infected charges.',
+  },
+  {
+    id: 'horizon_armor',
+    name: 'Horizon Bio-Armor',
+    slot: 'armor',
+    subType: 'Body Armor & Helmets',
+    rarity: 'gold',
+    currency: 'GB',
+    price: 11500,
+    hpBonus: 500,
+    armorDef: 40,
+    desc: 'High-tier Bio-Tech tactical suit providing major survivability in Horde Boss waves.',
+  },
+  {
+    id: 'flame_shadow_armor',
+    name: 'Flame Shadow Armor',
+    slot: 'armor',
+    subType: 'Body Armor & Helmets',
+    rarity: 'gold',
+    currency: 'GB',
+    price: 15800,
+    hpBonus: 680,
+    armorDef: 48,
+    dmgBonusPct: 8,
+    desc: 'Apex vanguard warplate combining 48% damage reduction with +8% Attack boost.',
+  },
+
+  // ================= TACTICAL DRONES =================
+  {
+    id: 'pack_drone',
+    name: 'Supply Pack Drone',
+    slot: 'drone',
+    subType: 'Tactical Drones',
+    rarity: 'uncommon',
+    currency: 'ND',
+    price: 1200,
+    droneDps: 22,
+    backpackBonus: 25,
+    droneColor: '#38bdf8',
+    desc: 'Autonomous wingman hovering beside you, firing pulse bolts and boosting crate ND/GB loot by +25%.',
+  },
+  {
+    id: 'medical_drone',
+    name: 'Bio-Med Rescue Drone',
+    slot: 'drone',
+    subType: 'Tactical Drones',
+    rarity: 'rare',
+    currency: 'GB',
+    price: 3600,
+    droneDps: 26,
+    droneHealPerTick: 35,
+    droneColor: '#10b981',
+    desc: 'Hovers overhead and deploys green nano-repair beams (+35 HP every 4s) during combat.',
+  },
+  {
+    id: 'combat_falcon',
+    name: 'Falcon Combat Drone',
+    slot: 'drone',
+    subType: 'Tactical Drones',
+    rarity: 'epic',
+    currency: 'GB',
+    price: 6800,
+    droneDps: 62,
+    critBonus: 4,
+    droneColor: '#f59e0b',
+    desc: 'Heavy twin-barrel assault drone locking onto nearby infected with rapid tracer bursts.',
+  },
+  {
+    id: 'arc_sentinel',
+    name: 'Arc Sentinel Drone',
+    slot: 'drone',
+    subType: 'Tactical Drones',
+    rarity: 'gold',
+    currency: 'GB',
+    price: 11200,
+    hpBonus: 120,
+    droneDps: 98,
+    critBonus: 6,
+    droneColor: '#22d3ee',
+    desc: 'Electromagnetic defense drone projecting a +120 HP shield and firing high-voltage arc bolts.',
+  },
+  {
+    id: 'cyber_dragon_drone',
+    name: 'Cyber Dragon Apex Drone',
+    slot: 'drone',
+    subType: 'Tactical Drones',
+    rarity: 'gold',
+    currency: 'GB',
+    price: 16500,
+    droneDps: 145,
+    droneHealPerTick: 30,
+    critBonus: 8,
+    droneColor: '#a855f7',
+    desc: 'Elite plasma-core dragon drone delivering 145-DMG bolts while regenerating +30 HP.',
+  },
+
+  // ================= PENDANTS & CHARMS =================
+  {
+    id: 'wolf_fang_pendant',
+    name: 'Wolf Fang Pendant',
+    slot: 'pendant',
+    subType: 'Pendants & Charms',
+    rarity: 'uncommon',
+    currency: 'ND',
+    price: 800,
+    dmgBonusPct: 6,
+    critBonus: 4,
+    desc: 'Carved hunter talisman sharpening weapon focus (+6% DMG, +4% Crit).',
+  },
+  {
+    id: 'iron_heart_pendant',
+    name: 'Iron Heart Pendant',
+    slot: 'pendant',
+    subType: 'Pendants & Charms',
+    rarity: 'rare',
+    currency: 'GB',
+    price: 2600,
+    hpBonus: 100,
+    armorDef: 10,
+    dmgBonusPct: 8,
+    desc: 'Reinforced vanguard medallion boosting vitality, armor defense, and weapon impact.',
+  },
+  {
+    id: 'crimson_jade_pendant',
+    name: 'Crimson Jade Pendant',
+    slot: 'pendant',
+    subType: 'Pendants & Charms',
+    rarity: 'epic',
+    currency: 'GB',
+    price: 5900,
+    hpBonus: 180,
+    dmgBonusPct: 14,
+    critBonus: 8,
+    desc: 'Glowing ruby bio-charm amplifying critical headshots (+14% DMG, +8% Crit).',
+  },
+  {
+    id: 'bio_shield_pendant',
+    name: 'Bio-Shield Relic Pendant',
+    slot: 'pendant',
+    subType: 'Pendants & Charms',
+    rarity: 'gold',
+    currency: 'GB',
+    price: 9800,
+    hpBonus: 280,
+    armorDef: 14,
+    dmgBonusPct: 18,
+    critBonus: 10,
+    desc: 'Bio-resonant relic projecting an active defense aura around the survivor.',
+  },
+  {
+    id: 'sovereign_pendant',
+    name: 'Ark Sovereign Pendant',
+    slot: 'pendant',
+    subType: 'Pendants & Charms',
+    rarity: 'gold',
+    currency: 'GB',
+    price: 14800,
+    hpBonus: 360,
+    dmgBonusPct: 25,
+    critBonus: 14,
+    desc: 'Mythic Hope 101 relic granting +25% Weapon DMG, +14% Crit, and +360 Max HP.',
+  },
+
+  // ================= FLYING BAGS & JETPACKS =================
+  {
+    id: 'survival_pack',
+    name: 'Expandable Survival Bag',
+    slot: 'flying_bag',
+    subType: 'Flying Bags & Jetpacks',
+    rarity: 'common',
+    currency: 'ND',
+    price: 500,
+    speedMult: 1.12,
+    backpackBonus: 20,
+    desc: 'Lightweight field rucksack granting +12% sprint speed and +20% crate loot yield.',
+  },
+  {
+    id: 'thruster_jetpack',
+    name: 'Thruster Jet-Pack Bag',
+    slot: 'flying_bag',
+    subType: 'Flying Bags & Jetpacks',
+    rarity: 'rare',
+    currency: 'GB',
+    price: 3400,
+    speedMult: 1.18,
+    jumpBonus: 2.0,
+    hasJetpack: true,
+    backpackBonus: 30,
+    desc: 'Twin-nozzle jetpack! Hold [Space] in mid-air to hover & fly above zombie swarms.',
+  },
+  {
+    id: 'aero_hover_bag',
+    name: 'Aero-Glider Hover Bag',
+    slot: 'flying_bag',
+    subType: 'Flying Bags & Jetpacks',
+    rarity: 'epic',
+    currency: 'GB',
+    price: 7200,
+    hpBonus: 150,
+    speedMult: 1.26,
+    jumpBonus: 2.8,
+    hasJetpack: true,
+    backpackBonus: 45,
+    desc: 'Aerodynamic winged flying bag with sustained [Space] flight thrusters & +26% speed.',
+  },
+  {
+    id: 'void_wing_bag',
+    name: 'Void-Wing Flying Bag',
+    slot: 'flying_bag',
+    subType: 'Flying Bags & Jetpacks',
+    rarity: 'gold',
+    currency: 'GB',
+    price: 12800,
+    hpBonus: 220,
+    dmgBonusPct: 10,
+    speedMult: 1.35,
+    jumpBonus: 3.6,
+    hasJetpack: true,
+    backpackBonus: 60,
+    desc: 'Apex anti-gravity jetpack wing-pack granting fast air-hover flight, +35% speed, and +10% DMG.',
+  },
+];
 
 export const GUNS_DB: GunItem[] = [
   // ================= AMMO & KITS =================
@@ -383,7 +668,14 @@ export const RESOURCES_DB: ResourceItem[] = [
   { id: 'armor_layer', name: 'Basic Armor Layer', cat: 'workables', subCat: 'Armor & Medical', tier: 2, price: 190, currency: 'GB', hex: '#64748b' },
   { id: 'tactical_fender', name: 'Tactical Fender Plate', cat: 'workables', subCat: 'Armor & Medical', tier: 5, price: 520, currency: 'GB', hex: '#38bdf8' },
   { id: 'kevlar_plate', name: 'Kevlar Armor Plate', cat: 'workables', subCat: 'Armor & Medical', tier: 7, price: 980, currency: 'GB', hex: '#facc15' },
+  { id: 'ballistic_lining', name: 'Ballistic Ceramic Lining', cat: 'workables', subCat: 'Armor & Medical', tier: 8, price: 1320, currency: 'GB', hex: '#f43f5e' },
   { id: 'med_serum', name: 'Bio-Antiseptic Serum', cat: 'workables', subCat: 'Armor & Medical', tier: 3, price: 160, currency: 'ND', hex: '#10b981' },
+
+  { id: 'drone_chip', name: 'Drone AI Core Chip', cat: 'workables', subCat: 'Drone & Jetpack Tech', tier: 4, price: 320, currency: 'GB', hex: '#38bdf8' },
+  { id: 'drone_rotor', name: 'Carbon Propeller Rotor', cat: 'workables', subCat: 'Drone & Jetpack Tech', tier: 5, price: 410, currency: 'GB', hex: '#94a3b8' },
+  { id: 'pendant_relic', name: 'Bio-Pendant Relic Stone', cat: 'workables', subCat: 'Drone & Jetpack Tech', tier: 6, price: 620, currency: 'GB', hex: '#f43f5e' },
+  { id: 'jet_nozzle', name: 'Jetpack Thruster Nozzle', cat: 'workables', subCat: 'Drone & Jetpack Tech', tier: 5, price: 480, currency: 'GB', hex: '#fb923c' },
+  { id: 'antigrav_cell', name: 'Anti-Gravity Fuel Cell', cat: 'workables', subCat: 'Drone & Jetpack Tech', tier: 8, price: 1180, currency: 'GB', hex: '#a855f7' },
 ];
 
 export const RECIPES_DB: RecipeItem[] = [
@@ -406,6 +698,9 @@ export const RECIPES_DB: RecipeItem[] = [
   { id: 'nanofiber', cat: 'workables', outType: 'resource', outQty: 1, xp: 80, time: 1250, desc: 'Nano-weave for Steyr & Donar.', ings: { dogbane_stalk: 4, bugbane_stem: 4 } },
   { id: 'coated_fabric', cat: 'workables', outType: 'resource', outQty: 1, xp: 90, time: 1300, desc: 'Top-tier fabric for Shadowfly Dualies.', ings: { nanofiber: 1, beast_antler: 2, dorsal_fin: 2 } },
   { id: 'mech_material', cat: 'workables', outType: 'resource', outQty: 2, xp: 30, time: 850, desc: 'Craft Mechanical Materials for upgrading gun attachments.', ings: { pig_iron: 2, screw: 1, iron_ore: 4 } },
+  { id: 'armor_layer', cat: 'workables', outType: 'resource', outQty: 1, xp: 28, time: 900, desc: 'Craft Basic Armor Layer for vests & packs.', ings: { rag: 2, pig_iron: 2, hide: 2 } },
+  { id: 'drone_chip', cat: 'workables', outType: 'resource', outQty: 1, xp: 45, time: 1050, desc: 'Craft Drone AI Core Chip for Drones & Flying Bags.', ings: { iron_casting: 2, silicon: 2, copper_ore: 3 } },
+  { id: 'jet_nozzle', cat: 'workables', outType: 'resource', outQty: 1, xp: 52, time: 1100, desc: 'Craft Thruster Nozzle for Flying Bags & Jetpacks.', ings: { hard_alu: 2, steel_pipe: 1, sulfur: 2 } },
 
   { id: 'mondragon', cat: 'weapons', outType: 'weapon', xp: 40, time: 1200, desc: 'Craft semi-auto Mondragon Rifle.', ings: { pig_iron: 6, wood: 12, iron_ore: 4 } },
   { id: 'm870', cat: 'weapons', outType: 'weapon', xp: 55, time: 1300, desc: 'Craft pump-action Remington M870.', ings: { pig_iron: 12, hex_nail: 6 } },
@@ -422,6 +717,19 @@ export const RECIPES_DB: RecipeItem[] = [
   { id: 'steyr', cat: 'weapons', outType: 'weapon', xp: 280, time: 2000, desc: 'Craft Manor 26+ Steyr Sniper Rifle.', ings: { titanium_alloy: 10, special_cast_iron: 8, nanofiber: 6, polymer_coating: 6 } },
   { id: 'donar', cat: 'weapons', outType: 'weapon', xp: 340, time: 2100, desc: 'Craft Donar Electromagnetic Gun.', ings: { titanium_alloy: 12, carbon_steel: 10, nanofiber: 8, polymer_coating: 8 } },
   { id: 'shadowfly', cat: 'weapons', outType: 'weapon', xp: 380, time: 2150, desc: 'Craft evolved Shadowfly Dualies.', ings: { special_cast_iron: 10, carbon_steel: 10, coated_fabric: 8, polymer_coating: 8 } },
+
+  // ================= ARMOR, DRONES, PENDANTS & FLYING BAGS =================
+  { id: 'police_jacket', cat: 'gear', outType: 'gear', xp: 35, time: 1000, desc: 'Craft Police Kevlar Jacket (+80 HP, 10% DEF).', ings: { armor_layer: 2, pig_iron: 2, rag: 4 } },
+  { id: 'crimson_armor', cat: 'gear', outType: 'gear', xp: 75, time: 1300, desc: 'Craft Crimson Tactical Armor (+160 HP, 18% DEF).', ings: { armor_layer: 4, nylon_cloth: 4, hard_alu: 3 } },
+  { id: 'black_devil_armor', cat: 'gear', outType: 'gear', xp: 120, time: 1550, desc: 'Craft Black Devil Armor (+260 HP, 26% DEF).', ings: { tactical_fender: 3, polyester_cloth: 4, eng_plastic: 4 } },
+  { id: 'blue_assault_armor', cat: 'gear', outType: 'gear', xp: 165, time: 1750, desc: 'Craft Blue Assault Armor (+360 HP, 32% DEF).', ings: { kevlar_plate: 3, nanofiber: 4, titanium_alloy: 4 } },
+  { id: 'pack_drone', cat: 'gear', outType: 'gear', xp: 55, time: 1200, desc: 'Craft Supply Pack Drone (+25% Crate Loot & 22 Laser DPS).', ings: { drone_chip: 1, pig_iron: 4, hard_alu: 2 } },
+  { id: 'medical_drone', cat: 'gear', outType: 'gear', xp: 95, time: 1450, desc: 'Craft Bio-Med Rescue Drone (Auto-heal +35 HP / 4s).', ings: { drone_chip: 2, drone_rotor: 2, med_serum: 4 } },
+  { id: 'combat_falcon', cat: 'gear', outType: 'gear', xp: 145, time: 1650, desc: 'Craft Falcon Combat Drone (62 DPS twin laser).', ings: { drone_chip: 2, drone_rotor: 4, steel_pipe: 4 } },
+  { id: 'wolf_fang_pendant', cat: 'gear', outType: 'gear', xp: 40, time: 950, desc: 'Craft Wolf Fang Pendant (+6% DMG, +4% Crit).', ings: { wolf_fang: 4, bone: 4, hemp: 4 } },
+  { id: 'crimson_jade_pendant', cat: 'gear', outType: 'gear', xp: 130, time: 1500, desc: 'Craft Crimson Jade Pendant (+180 HP, +14% DMG, +8% Crit).', ings: { pendant_relic: 2, film_fabric: 2, formula_shard: 4 } },
+  { id: 'thruster_jetpack', cat: 'gear', outType: 'gear', xp: 110, time: 1450, desc: 'Craft Thruster Jet-Pack Bag (Mid-air flight +18% Speed).', ings: { jet_nozzle: 2, nylon_cloth: 4, drone_chip: 1 } },
+  { id: 'aero_hover_bag', cat: 'gear', outType: 'gear', xp: 185, time: 1750, desc: 'Craft Aero-Glider Hover Bag (Flight thrusters +26% Speed).', ings: { jet_nozzle: 4, titanium_alloy: 4, antigrav_cell: 1 } },
 
   { id: 'ammo_box', cat: 'supplies', outType: 'ammo', outQty: 60, xp: 15, time: 750, desc: 'Craft +60 Reserve Bullets.', ings: { black_powder: 2, iron_ore: 3, wood: 4 } },
   { id: 'repair_kit', cat: 'supplies', outType: 'repair', outQty: 1, xp: 20, time: 800, desc: 'Craft & apply Fine Repair (100% Durability).', ings: { pig_iron: 2, rag: 2, resin: 2 } },
@@ -761,11 +1069,51 @@ export function getManorRequirements(manorLv: number) {
   return { nextLv, reqMastery, reqWood, reqStone, reqIron, reqBlueprint, reqNd };
 }
 
+export function getLoadoutBonuses(loadout?: EquippedLoadout) {
+  const armor = loadout?.armorId ? GEAR_DB.find((g) => g.id === loadout.armorId) : undefined;
+  const drone = loadout?.droneId ? GEAR_DB.find((g) => g.id === loadout.droneId) : undefined;
+  const pendant = loadout?.pendantId ? GEAR_DB.find((g) => g.id === loadout.pendantId) : undefined;
+  const bag = loadout?.bagId ? GEAR_DB.find((g) => g.id === loadout.bagId) : undefined;
+  const items = [armor, drone, pendant, bag].filter((x): x is GearItem => Boolean(x));
+
+  const hpBonus = items.reduce((s, x) => s + (x.hpBonus || 0), 0);
+  const armorDef = Math.min(70, items.reduce((s, x) => s + (x.armorDef || 0), 0));
+  const dmgBonusPct = items.reduce((s, x) => s + (x.dmgBonusPct || 0), 0);
+  const critBonus = items.reduce((s, x) => s + (x.critBonus || 0), 0);
+  const backpackBonus = items.reduce((s, x) => s + (x.backpackBonus || 0), 0);
+  const speedMult = bag?.speedMult || 1;
+  const jumpBonus = bag?.jumpBonus || 0;
+  const hasJetpack = Boolean(bag?.hasJetpack);
+  const droneDps = drone?.droneDps || 0;
+  const droneHealPerTick = drone?.droneHealPerTick || 0;
+  const droneColor = drone?.droneColor || '#38bdf8';
+
+  return {
+    armor,
+    drone,
+    pendant,
+    bag,
+    hpBonus,
+    armorDef,
+    dmgBonusPct,
+    critBonus,
+    backpackBonus,
+    speedMult,
+    jumpBonus,
+    hasJetpack,
+    droneDps,
+    droneHealPerTick,
+    droneColor,
+  };
+}
+
 export function getItemDisplayName(id: string): string {
   const r = RESOURCES_DB.find((x) => x.id === id);
   if (r) return r.name;
   const g = GUNS_DB.find((x) => x.id === id);
-  return g ? g.name : id;
+  if (g) return g.name;
+  const gear = GEAR_DB.find((x) => x.id === id);
+  return gear ? gear.name : id;
 }
 
 export function getSurvivorRankTitle(manorLv: number): string {
@@ -777,4 +1125,270 @@ export function getSurvivorRankTitle(manorLv: number): string {
   if (manorLv >= 3) return 'Seasoned Gatherer';
   return 'Rookie Survivor';
 }
+
+export const ZOMBIE_STATS: Record<
+  ZombieKind,
+  {
+    name: string;
+    hp: number;
+    speed: number;
+    dmg: number;
+    scale: number;
+    bodyHex: number;
+    eyeHex: number;
+    ndDrop: number;
+    gbDrop: number;
+    xp: number;
+  }
+> = {
+  walker: {
+    name: 'Infected Shambler',
+    hp: 150,
+    speed: 2.35,
+    dmg: 14,
+    scale: 1,
+    bodyHex: 0x4d6b53,
+    eyeHex: 0xef4444,
+    ndDrop: 120,
+    gbDrop: 85,
+    xp: 28,
+  },
+  sprinter: {
+    name: 'Venom Screecher',
+    hp: 210,
+    speed: 3.9,
+    dmg: 18,
+    scale: 0.96,
+    bodyHex: 0x4c1d95,
+    eyeHex: 0xa3e635,
+    ndDrop: 180,
+    gbDrop: 140,
+    xp: 38,
+  },
+  armored: {
+    name: 'Riot Heavy Infected',
+    hp: 420,
+    speed: 2.1,
+    dmg: 24,
+    scale: 1.24,
+    bodyHex: 0x334155,
+    eyeHex: 0xf97316,
+    ndDrop: 260,
+    gbDrop: 220,
+    xp: 55,
+  },
+  boss: {
+    name: 'Mutant Tyrant Overlord',
+    hp: 1850,
+    speed: 2.65,
+    dmg: 32,
+    scale: 2.05,
+    bodyHex: 0x7f1d1d,
+    eyeHex: 0xfacc15,
+    ndDrop: 1400,
+    gbDrop: 1600,
+    xp: 180,
+  },
+};
+
+export const OPERATION_CHAPTER = {
+  id: 'black_mire_signal',
+  title: 'Operation: Black Mire Signal',
+  subtitle: '4-Stage Story Rescue & Bio-Vault Raid',
+  lore:
+    'A Hope 101 recon chopper went down near the Black Mire Beacon. Fight through 4 escalating waves of infected, crack the Bio-Tech Relic Crates, and defeat the Mutant Tyrant Overlord to secure rare Formula Shards, Titanium, and Gold Bars.',
+  stages: [
+    {
+      stage: 1,
+      title: 'Stage 1 · Breach at the North Docks',
+      radioMsg:
+        'Aleksey: "Infected shamblers broke our shore perimeter! Clear all 4 Walkers to secure the Dock Crate."',
+      enemies: [{ kind: 'walker', count: 4 }],
+      clearNd: 500,
+      clearGb: 350,
+      clearDrops: [
+        { id: 'wood', qty: 12 },
+        { id: 'iron_ore', qty: 8 },
+        { id: 'pig_iron', qty: 3 },
+        { id: 'formula_shard', qty: 3 },
+      ],
+    },
+    {
+      stage: 2,
+      title: 'Stage 2 · Screecher Ambush in the Pines',
+      radioMsg:
+        'Aleksey: "Watch out—fast Venom Screechers are flanking from the trees! Keep moving and aim for the head!"',
+      enemies: [
+        { kind: 'walker', count: 2 },
+        { kind: 'sprinter', count: 4 },
+      ],
+      clearNd: 800,
+      clearGb: 600,
+      clearDrops: [
+        { id: 'mech_material', qty: 4 },
+        { id: 'weapon_part', qty: 3 },
+        { id: 'smokeless_gp', qty: 3 },
+        { id: 'med_serum', qty: 2 },
+      ],
+    },
+    {
+      stage: 3,
+      title: 'Stage 3 · Defend the Bio-Tech Vault Crate',
+      radioMsg:
+        'Aleksey: "We located the Black Box Vault! Armored Riot Infected are charging in—hold the beach and break their armor!"',
+      enemies: [
+        { kind: 'armored', count: 3 },
+        { kind: 'sprinter', count: 3 },
+      ],
+      clearNd: 1200,
+      clearGb: 950,
+      clearDrops: [
+        { id: 'polymer_coating', qty: 2 },
+        { id: 'film_fabric', qty: 2 },
+        { id: 'steel_pipe', qty: 3 },
+        { id: 'formula_shard', qty: 5 },
+      ],
+    },
+    {
+      stage: 4,
+      title: 'Stage 4 · Boss: Mutant Tyrant Overlord',
+      radioMsg:
+        'ALERT: "Seismic spike! The Mutant Tyrant Overlord is emerging from the fog—focus fire on its glowing head core!"',
+      enemies: [
+        { kind: 'boss', count: 1 },
+        { kind: 'walker', count: 2 },
+      ],
+      clearNd: 2500,
+      clearGb: 2500,
+      clearDrops: [
+        { id: 'titanium_alloy', qty: 4 },
+        { id: 'carbon_steel', qty: 2 },
+        { id: 'mutant_core', qty: 2 },
+        { id: 'upgrade_chip', qty: 2 },
+        { id: 'manor_blueprint', qty: 2 },
+        { id: 'formula_shard', qty: 10 },
+      ],
+    },
+  ] as OperationStageDef[],
+};
+
+export function rollZombieCrateDrop(kind: ZombieKind): {
+  nd: number;
+  gb: number;
+  ammo: number;
+  itemId: string;
+  qty: number;
+} {
+  const poolWalker = [
+    { id: 'bone', qty: 2 },
+    { id: 'infected_blood', qty: 1 },
+    { id: 'iron_ore', qty: 3 },
+    { id: 'wood', qty: 4 },
+    { id: 'black_powder', qty: 1 },
+    { id: 'med_serum', qty: 1 },
+  ];
+  const poolSprinter = [
+    { id: 'beast_tendon', qty: 2 },
+    { id: 'sulfur', qty: 3 },
+    { id: 'hard_alu', qty: 1 },
+    { id: 'mech_material', qty: 2 },
+    { id: 'formula_shard', qty: 2 },
+  ];
+  const poolArmored = [
+    { id: 'weapon_part', qty: 2 },
+    { id: 'steel_pipe', qty: 1 },
+    { id: 'polymer_coating', qty: 1 },
+    { id: 'silver_ore', qty: 3 },
+    { id: 'formula_shard', qty: 3 },
+  ];
+  const poolBoss = [
+    { id: 'mutant_core', qty: 2 },
+    { id: 'titanium_alloy', qty: 2 },
+    { id: 'recal_core', qty: 1 },
+    { id: 'polymer_coating', qty: 2 },
+    { id: 'formula_shard', qty: 6 },
+  ];
+
+  const pool =
+    kind === 'boss'
+      ? poolBoss
+      : kind === 'armored'
+      ? poolArmored
+      : kind === 'sprinter'
+      ? poolSprinter
+      : poolWalker;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  const stats = ZOMBIE_STATS[kind];
+  return {
+    nd: stats.ndDrop,
+    gb: stats.gbDrop,
+    ammo: kind === 'boss' ? 90 : kind === 'armored' ? 30 : 15,
+    itemId: pick.id,
+    qty: pick.qty,
+  };
+}
+
+export function generateHordeWave(wave: number): HordeWaveSpec {
+  const safeWave = Math.max(1, Math.floor(wave));
+  const isBossWave = safeWave % 5 === 0;
+  const hpMult = +(1 + (safeWave - 1) * 0.22).toFixed(2);
+  const speedMult = +(1 + Math.min(0.65, (safeWave - 1) * 0.045)).toFixed(2);
+  const dmgMult = +(1 + (safeWave - 1) * 0.14).toFixed(2);
+
+  const enemies: { kind: ZombieKind; count: number }[] = [];
+  if (isBossWave) {
+    const bossCount = Math.min(3, Math.floor(safeWave / 5));
+    const escorts = Math.min(10, 2 + Math.floor(safeWave / 2));
+    enemies.push({ kind: 'boss', count: bossCount });
+    enemies.push({ kind: 'armored', count: Math.max(1, Math.floor(escorts / 2)) });
+    enemies.push({ kind: 'sprinter', count: Math.max(2, Math.ceil(escorts / 2)) });
+  } else if (safeWave === 1) {
+    enemies.push({ kind: 'walker', count: 4 }, { kind: 'sprinter', count: 1 });
+  } else if (safeWave === 2) {
+    enemies.push({ kind: 'walker', count: 5 }, { kind: 'sprinter', count: 3 });
+  } else {
+    const walkers = Math.min(10, 3 + Math.floor(safeWave * 0.7));
+    const sprinters = Math.min(8, 1 + Math.floor(safeWave * 0.6));
+    const armored = Math.min(6, Math.floor((safeWave - 1) / 2));
+    if (walkers > 0) enemies.push({ kind: 'walker', count: walkers });
+    if (sprinters > 0) enemies.push({ kind: 'sprinter', count: sprinters });
+    if (armored > 0) enemies.push({ kind: 'armored', count: armored });
+  }
+
+  const clearNd = 350 + safeWave * 180 + (isBossWave ? 900 : 0);
+  const clearGb = 250 + safeWave * 150 + (isBossWave ? 850 : 0);
+
+  const clearDrops: { id: string; qty: number }[] = [
+    { id: 'formula_shard', qty: 1 + Math.floor(safeWave / 2) },
+    { id: 'mech_material', qty: 1 + Math.floor(safeWave / 3) },
+    { id: 'med_serum', qty: isBossWave ? 2 : 1 },
+  ];
+  if (safeWave >= 3) {
+    clearDrops.push({ id: 'weapon_part', qty: 1 + Math.floor(safeWave / 4) });
+  }
+  if (isBossWave) {
+    clearDrops.push(
+      { id: 'titanium_alloy', qty: 2 + Math.floor(safeWave / 5) },
+      { id: 'mutant_core', qty: 1 + Math.floor(safeWave / 5) },
+      { id: 'manor_blueprint', qty: 1 },
+    );
+  }
+
+  return {
+    wave: safeWave,
+    title: isBossWave
+      ? `Wave ${safeWave} · Boss Siege Assault`
+      : `Wave ${safeWave} · Infected Swarm`,
+    isBossWave,
+    hpMult,
+    speedMult,
+    dmgMult,
+    enemies,
+    clearNd,
+    clearGb,
+    clearDrops,
+  };
+}
+
+
 

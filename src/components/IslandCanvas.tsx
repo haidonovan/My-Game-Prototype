@@ -1,8 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { EDITION_INFO, getEffectiveWeaponStats } from '../data/gameData';
-import { ModalType, OwnedWeapon } from '../types/game';
+import {
+  EDITION_INFO,
+  OPERATION_CHAPTER,
+  ZOMBIE_STATS,
+  generateHordeWave,
+  getEffectiveWeaponStats,
+  rollZombieCrateDrop,
+} from '../data/gameData';
+import {
+  HordeHudState,
+  ModalType,
+  OperationHudState,
+  OwnedWeapon,
+  ZombieKind,
+} from '../types/game';
 import {
   ensureAudio,
   playChopSound,
@@ -10,16 +23,55 @@ import {
   playGunshot,
   playMineSound,
 } from '../utils/audio';
+import { createProceduralTextures } from '../three/proceduralTextures';
+import { buildWeaponViewModel3D } from '../three/weaponModels';
+import {
+  buildDrone3D,
+  buildGeneratorCore3D,
+  buildHelipad3D,
+  buildHempBush3D,
+  buildIslandEnvironment3D,
+  buildLootCrate3D,
+  buildMiningRock3D,
+  buildShop3D,
+  buildTargetDummy3D,
+  buildTree3D,
+  buildWorkbench3D,
+  buildZombie3D,
+  populateManorGroup3D,
+} from '../three/worldModels';
 
 interface IslandCanvasProps {
   equippedWeapon: OwnedWeapon;
   manorLv: number;
   modalOpen: boolean;
   reserveAmmo: number;
+  operationStage: number | null;
+  operationsCleared: number;
+  hordeWave: number | null;
+  coreHpRatio: number;
+  gearDmgMult: number;
+  gearCritBonus: number;
+  moveSpeedMult: number;
+  jumpBonus: number;
+  hasJetpack: boolean;
+  droneDps: number;
+  droneColor: string;
   onChopTree: (felled: boolean) => void;
   onMineRock: (depleted: boolean) => void;
   onHarvestBush: (depleted: boolean) => void;
   onHitTarget: (damage: number, isCrit: boolean, isHeadshot: boolean) => void;
+  onHitZombie: (damage: number, isCrit: boolean, isHeadshot: boolean) => void;
+  onZombieKilled: (kind: ZombieKind) => void;
+  onPickupCrate: (drop: { nd: number; gb: number; ammo: number; itemId: string; qty: number }) => void;
+  onStageCleared: (stage: number) => void;
+  onHordeWaveCleared: (wave: number) => void;
+  onPlayerDamaged: (damage: number) => void;
+  onCoreDamaged: (damage: number) => void;
+  onOperationHudUpdate: (hud: OperationHudState | null) => void;
+  onHordeHudUpdate: (hud: HordeHudState | null) => void;
+  onHealPlayer: () => void;
+  onRepairCore: () => void;
   onConsumeShot: () => boolean;
   onOpenModal: (modal: ModalType) => void;
   onCloseModals: () => void;
@@ -36,6 +88,11 @@ const _baseDir = new THREE.Vector3();
 const _worldQuat = new THREE.Quaternion();
 const _sparkOrigin = new THREE.Vector3();
 const _rayOrigin = new THREE.Vector3();
+const _camWorldPos = new THREE.Vector3();
+const _zombieMoveDir = new THREE.Vector3();
+const _projVec = new THREE.Vector3();
+const _sparkLookTarget = new THREE.Vector3();
+const _splashOrigin = new THREE.Vector3();
 const _raycaster = new THREE.Raycaster();
 
 function detectSoftwareWebGL(): boolean {
@@ -53,264 +110,37 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
-function makeSignTexture(text: string, borderCol: string, textCol: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(0, 0, 512, 128);
-    ctx.strokeStyle = borderCol;
-    ctx.lineWidth = 8;
-    ctx.strokeRect(4, 4, 504, 120);
-    ctx.fillStyle = textCol;
-    ctx.font = 'bold 40px "Chakra Petch", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(text, 256, 78);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function buildSingleGun3D(w: OwnedWeapon, isLeftHand = false): THREE.Group {
-  const g = new THREE.Group();
-  const edMeta = EDITION_INFO[w.edition || 'standard'] || EDITION_INFO.standard;
-  const paintNum = w.paintHex ? parseInt(w.paintHex.replace('#', ''), 16) : null;
-  const editionColor =
-    paintNum !== null && !Number.isNaN(paintNum)
-      ? paintNum
-      : w.edition && w.edition !== 'standard'
-      ? edMeta.colorHex
-      : w.color || 0x334155;
-  const accentColor = parseInt(edMeta.accentHex.replace('#', ''), 16);
-  const lensColor = parseInt(edMeta.lensHex.replace('#', ''), 16);
-
-  const mainMat = new THREE.MeshStandardMaterial({
-    color: editionColor,
-    metalness: w.edition === 'collector' || w.edition === 'cyber' ? 0.84 : 0.58,
-    roughness: w.edition === 'collector' ? 0.2 : 0.34,
-  });
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: accentColor,
-    metalness: 0.72,
-    roughness: 0.28,
-    emissive: w.edition === 'cyber' || w.edition === 'crimson' ? accentColor : 0x000000,
-    emissiveIntensity: w.edition === 'cyber' || w.edition === 'crimson' ? 0.25 : 0,
-  });
-  const darkMat = new THREE.MeshStandardMaterial({
-    color: 0x111827,
-    metalness: 0.72,
-    roughness: 0.28,
-  });
-  const woodStockMat = new THREE.MeshStandardMaterial({
-    color: 0x78350f,
-    metalness: 0.05,
-    roughness: 0.78,
-  });
-
-  const rec = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.36), mainMat);
-  g.add(rec);
-
-  // Side accent trim rails reflecting LifeAfter edition / enhancement
-  if (w.edition !== 'standard' || w.paintHex || (w.enhanceLv || 0) >= 5) {
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.086, 0.022, 0.32), accentMat);
-    trim.position.set(0, 0.026, -0.01);
-    g.add(trim);
-  }
-
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.14, 0.07), darkMat);
-  grip.position.set(0, -0.09, 0.1);
-  grip.rotation.x = 0.25;
-  g.add(grip);
-
-  const isPistol = w.type === 'Pistol' || w.id === 'shadowfly' || w.id === 'crimson_dualies';
-  const barrelLen = w.type === 'Sniper' ? 0.54 : isPistol ? 0.22 : 0.34;
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, barrelLen, 10), darkMat);
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.025, -0.18 - barrelLen / 2);
-  g.add(barrel);
-
-  // Muzzle suppressor / brake detail when Muzzle Lv >= 2
-  if ((w.attachments?.muzzle || 1) >= 2 && w.id !== 'flamethrower' && w.id !== 'bionic_flame' && w.id !== 'fungus_flame') {
-    const supp = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.024, 0.024, 0.12, 10),
-      w.edition === 'standard' ? darkMat : accentMat,
-    );
-    supp.rotation.x = Math.PI / 2;
-    supp.position.set(0, 0.025, -0.18 - barrelLen - 0.05);
-    g.add(supp);
-  }
-
-  if (!isPistol && w.id !== 'uzi') {
-    const isWood =
-      !w.paintHex &&
-      w.edition === 'standard' &&
-      (w.id === 'mondragon' || w.id === 'm870' || w.id === 'thompson' || w.id === 'ak47' || w.id === 'mosin');
-    const stock = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 0.1, 0.24),
-      isWood ? woodStockMat : (w.attachments?.stock || 1) >= 3 ? mainMat : darkMat,
-    );
-    stock.position.set(0, -0.02, 0.28);
-    g.add(stock);
-  }
-
-  if (w.id === 'thompson') {
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 16), darkMat);
-    drum.rotation.z = Math.PI / 2;
-    drum.position.set(0, -0.1, -0.04);
-    g.add(drum);
-  } else if (w.id === 'howitzer' || w.id === 'assault_gl') {
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.14, 14), mainMat);
-    drum.rotation.x = Math.PI / 2;
-    drum.position.set(0, -0.01, -0.14);
-    g.add(drum);
-  } else if (w.type === 'Shotgun') {
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.3, 8), darkMat);
-    tube.rotation.x = Math.PI / 2;
-    tube.position.set(0, -0.02, -0.32);
-    const pump = new THREE.Mesh(
-      new THREE.BoxGeometry(0.065, 0.06, 0.18),
-      w.id === 'm870' && w.edition === 'standard' && !w.paintHex ? woodStockMat : mainMat,
-    );
-    pump.position.set(0, -0.025, -0.3);
-    g.add(tube, pump);
-  } else if (!isPistol) {
-    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.18, 0.075), darkMat);
-    mag.position.set(0, -0.12, w.id === 'tavor' || w.id === 'type95' || w.id === 'famas' || w.id === 'aug' ? 0.18 : -0.04);
-    mag.rotation.x = -0.18;
-    g.add(mag);
-  }
-
-  if (w.type === 'Sniper') {
-    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.024, 0.28, 12), darkMat);
-    scope.rotation.x = Math.PI / 2;
-    scope.position.set(0, 0.085, -0.04);
-    const lens = new THREE.Mesh(
-      new THREE.CircleGeometry(0.024, 12),
-      new THREE.MeshBasicMaterial({ color: lensColor }),
-    );
-    lens.position.set(0, 0.085, 0.105);
-    g.add(scope, lens);
-  } else if (
-    w.type === 'Assault Rifle' ||
-    w.id === 'ump9' ||
-    w.id === 'ksg' ||
-    w.id === 'rds' ||
-    w.id === 'lss' ||
-    w.id === 'serpent_lss' ||
-    w.id === 'bionic_basilisk' ||
-    w.id === 'sam_tactical' ||
-    (w.attachments?.sight || 1) >= 2
-  ) {
-    const optic = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.09), darkMat);
-    optic.position.set(0, 0.075, 0);
-    const dot = new THREE.Mesh(
-      new THREE.CircleGeometry(0.015, 10),
-      new THREE.MeshBasicMaterial({ color: lensColor }),
-    );
-    dot.position.set(0, 0.075, 0.046);
-    g.add(optic, dot);
-  }
-
-  if (
-    w.id === 'donar' ||
-    w.id === 'electric_arc' ||
-    w.id === 'biot' ||
-    w.id === 'acid_gun' ||
-    w.id === 'venomfang' ||
-    w.id === 'spider_venom' ||
-    w.id === 'scorpion_tail' ||
-    w.id === 'heliconia'
-  ) {
-    const coilCol =
-      w.id === 'biot' || w.id === 'acid_gun' || w.id === 'venomfang' || w.id === 'heliconia'
-        ? 0x10b981
-        : w.id === 'spider_venom'
-        ? 0xc084fc
-        : w.id === 'scorpion_tail'
-        ? 0xf59e0b
-        : 0x22d3ee;
-    for (let c = 0; c < 3; c++) {
-      const coil = new THREE.Mesh(
-        new THREE.TorusGeometry(0.045, 0.012, 8, 16),
-        new THREE.MeshBasicMaterial({ color: coilCol }),
-      );
-      coil.position.set(0, 0.025, -0.24 - c * 0.09);
-      g.add(coil);
-    }
-  }
-
-  if (isLeftHand) {
-    g.position.x = -0.64;
-  }
-  return g;
-}
-
-function buildBow3D(w: OwnedWeapon): THREE.Group {
-  const g = new THREE.Group();
-  const edMeta = EDITION_INFO[w.edition || 'standard'] || EDITION_INFO.standard;
-  const paintNum = w.paintHex ? parseInt(w.paintHex.replace('#', ''), 16) : null;
-  const bodyColor =
-    paintNum !== null && !Number.isNaN(paintNum)
-      ? paintNum
-      : w.edition && w.edition !== 'standard'
-      ? edMeta.colorHex
-      : w.color || 0x78350f;
-  const accentColor = parseInt(edMeta.accentHex.replace('#', ''), 16);
-
-  const limbMat = new THREE.MeshStandardMaterial({
-    color: bodyColor,
-    metalness: w.id === 'simple_bow' ? 0.15 : 0.72,
-    roughness: w.id === 'simple_bow' ? 0.7 : 0.28,
-  });
-  const stringMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
-  const tipMat = new THREE.MeshBasicMaterial({
-    color: w.id === 'tidebreaker_bow' || w.id === 'carbon_crossbow' ? 0x22d3ee : accentColor,
-  });
-
-  if (w.id === 'carbon_crossbow') {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.08, 0.62), limbMat);
-    const prod = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.06), limbMat);
-    prod.position.set(0, 0.03, -0.22);
-    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.44, 6), stringMat);
-    bolt.rotation.x = Math.PI / 2;
-    bolt.position.set(0, 0.05, -0.18);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.06, 6), tipMat);
-    tip.rotation.x = -Math.PI / 2;
-    tip.position.set(0, 0.05, -0.42);
-    g.add(rail, prod, bolt, tip);
-  } else {
-    const bowArc = new THREE.Mesh(
-      new THREE.TorusGeometry(0.28, 0.018, 8, 20, Math.PI),
-      limbMat,
-    );
-    bowArc.rotation.y = Math.PI / 2;
-    bowArc.rotation.z = -Math.PI / 2;
-    bowArc.position.set(-0.08, 0.04, -0.05);
-    const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.56, 6), stringMat);
-    bowString.position.set(-0.08, 0.04, -0.05);
-    const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.52, 6), stringMat);
-    arrowShaft.rotation.x = Math.PI / 2;
-    arrowShaft.position.set(-0.06, 0.04, -0.22);
-    const arrowTip = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.06, 6), tipMat);
-    arrowTip.rotation.x = -Math.PI / 2;
-    arrowTip.position.set(-0.06, 0.04, -0.5);
-    g.add(bowArc, bowString, arrowShaft, arrowTip);
-  }
-  return g;
-}
-
 export const IslandCanvas: React.FC<IslandCanvasProps> = ({
   equippedWeapon,
   manorLv,
   modalOpen,
   reserveAmmo,
+  operationStage,
+  operationsCleared,
+  hordeWave,
+  coreHpRatio,
+  gearDmgMult,
+  gearCritBonus,
+  moveSpeedMult,
+  jumpBonus,
+  hasJetpack,
+  droneDps,
+  droneColor,
   onChopTree,
   onMineRock,
   onHarvestBush,
   onHitTarget,
+  onHitZombie,
+  onZombieKilled,
+  onPickupCrate,
+  onStageCleared,
+  onHordeWaveCleared,
+  onPlayerDamaged,
+  onCoreDamaged,
+  onOperationHudUpdate,
+  onHordeHudUpdate,
+  onHealPlayer,
+  onRepairCore,
   onConsumeShot,
   onOpenModal,
   onCloseModals,
@@ -320,6 +150,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
   onPromptChange,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const dmgLayerRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
 
   // Store latest props in refs so the Three.js mount effect never tears down
@@ -328,10 +159,32 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     manorLv,
     modalOpen,
     reserveAmmo,
+    operationStage,
+    operationsCleared,
+    hordeWave,
+    coreHpRatio,
+    gearDmgMult,
+    gearCritBonus,
+    moveSpeedMult,
+    jumpBonus,
+    hasJetpack,
+    droneDps,
+    droneColor,
     onChopTree,
     onMineRock,
     onHarvestBush,
     onHitTarget,
+    onHitZombie,
+    onZombieKilled,
+    onPickupCrate,
+    onStageCleared,
+    onHordeWaveCleared,
+    onPlayerDamaged,
+    onCoreDamaged,
+    onOperationHudUpdate,
+    onHordeHudUpdate,
+    onHealPlayer,
+    onRepairCore,
     onConsumeShot,
     onOpenModal,
     onCloseModals,
@@ -345,10 +198,32 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     manorLv,
     modalOpen,
     reserveAmmo,
+    operationStage,
+    operationsCleared,
+    hordeWave,
+    coreHpRatio,
+    gearDmgMult,
+    gearCritBonus,
+    moveSpeedMult,
+    jumpBonus,
+    hasJetpack,
+    droneDps,
+    droneColor,
     onChopTree,
     onMineRock,
     onHarvestBush,
     onHitTarget,
+    onHitZombie,
+    onZombieKilled,
+    onPickupCrate,
+    onStageCleared,
+    onHordeWaveCleared,
+    onPlayerDamaged,
+    onCoreDamaged,
+    onOperationHudUpdate,
+    onHordeHudUpdate,
+    onHealPlayer,
+    onRepairCore,
     onConsumeShot,
     onOpenModal,
     onCloseModals,
@@ -360,6 +235,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
 
   const viewModelRebuildRef = useRef<((w: OwnedWeapon) => void) | null>(null);
   const manorRebuildRef = useRef<((lv: number) => void) | null>(null);
+  const syncCombatStateRef = useRef<((opStage: number | null, hWave: number | null) => void) | null>(null);
   const clearInputsRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -377,6 +253,10 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
   useEffect(() => {
     manorRebuildRef.current?.(manorLv);
   }, [manorLv]);
+
+  useEffect(() => {
+    syncCombatStateRef.current?.(operationStage, hordeWave);
+  }, [operationStage, hordeWave]);
 
   useEffect(() => {
     if (modalOpen) {
@@ -446,281 +326,53 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     dirLight.shadow.normalBias = 0.02;
     scene.add(dirLight);
 
-    // Ocean & Island
-    const ocean = new THREE.Mesh(
-      new THREE.PlaneGeometry(420, 420),
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.22, metalness: 0.18 }),
-    );
-    ocean.rotation.x = -Math.PI / 2;
-    ocean.position.y = -0.35;
-    scene.add(ocean);
+    const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+    const textures = createProceduralTextures(maxAnisotropy);
 
-    const sand = new THREE.Mesh(
-      new THREE.CylinderGeometry(19.5, 21.5, 1.2, 48),
-      new THREE.MeshStandardMaterial({ color: 0xe6c280, roughness: 0.9 }),
-    );
-    sand.position.y = -0.6;
-    sand.receiveShadow = true;
-    scene.add(sand);
+    // Ocean, Island Terrain, Cobblestone Paths & Horizon Sea Stacks
+    const islandEnv = buildIslandEnvironment3D(textures);
+    scene.add(islandEnv);
 
-    const grass = new THREE.Mesh(
-      new THREE.CylinderGeometry(16.5, 17.2, 0.35, 48),
-      new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.85 }),
-    );
-    grass.position.y = 0.05;
-    grass.receiveShadow = true;
-    scene.add(grass);
-
-    // 1) THE ONE TREE
-    const treeGroup = new THREE.Group();
+    // 1) THE ONE PINE TREE
+    const treeGroup = buildTree3D(textures);
     treeGroup.position.set(-8.2, 0.2, -1.8);
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.42, 0.65, 3.8, 10),
-      new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.95 }),
-    );
-    trunk.position.y = 1.9;
-    trunk.castShadow = true;
-    treeGroup.add(trunk);
-
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
-    [
-      [2.7, 3.2, 4.3],
-      [2.1, 2.8, 5.8],
-      [1.4, 2.2, 7.1],
-    ].forEach(([r, h, y]) => {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 10), leafMat);
-      cone.position.y = y;
-      cone.castShadow = true;
-      treeGroup.add(cone);
-    });
     scene.add(treeGroup);
     let treeHP = 100;
     let treeRespawnAt = 0;
 
     // 2) THE ONE MINING ROCK
-    const rockGroup = new THREE.Group();
+    const rockGroup = buildMiningRock3D(textures);
     rockGroup.position.set(-5.2, 0.2, -7.2);
-    const stoneMat = new THREE.MeshStandardMaterial({
-      color: 0x64748b,
-      roughness: 0.9,
-      flatShading: true,
-    });
-    const mainBoulder = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 1), stoneMat);
-    mainBoulder.position.set(0, 1.0, 0);
-    mainBoulder.scale.set(1.2, 0.95, 1.1);
-    mainBoulder.castShadow = true;
-    const sideBoulder = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), stoneMat);
-    sideBoulder.position.set(1.1, 0.6, 0.5);
-    sideBoulder.castShadow = true;
-    rockGroup.add(mainBoulder, sideBoulder);
-
-    const oreColors = [0xd97706, 0x38bdf8, 0xfacc15, 0x94a3b8];
-    [
-      [0.5, 1.4, 0.8],
-      [-0.7, 1.3, 0.7],
-      [0.1, 1.8, -0.5],
-      [1.2, 0.9, 0.6],
-    ].forEach(([ox, oy, oz], i) => {
-      const crystal = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.28, 0),
-        new THREE.MeshStandardMaterial({ color: oreColors[i], metalness: 0.7, roughness: 0.25 }),
-      );
-      crystal.position.set(ox, oy, oz);
-      crystal.rotation.set(i, i * 0.7, 0);
-      rockGroup.add(crystal);
-    });
     scene.add(rockGroup);
     let rockHP = 100;
     let rockRespawnAt = 0;
 
     // 3) THE ONE HEMP BUSH
-    const bushGroup = new THREE.Group();
+    const bushGroup = buildHempBush3D(textures);
     bushGroup.position.set(5.4, 0.2, 2.0);
-    const hempLeafMat = new THREE.MeshStandardMaterial({
-      color: 0x22c55e,
-      roughness: 0.7,
-      side: THREE.DoubleSide,
-    });
-    const hempStemMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.8 });
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2;
-      const stem = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.03, 0.05, 1.3 + (i % 2) * 0.3, 6),
-        hempStemMat,
-      );
-      stem.position.set(Math.cos(ang) * 0.28, 0.65, Math.sin(ang) * 0.28);
-      stem.rotation.z = Math.cos(ang) * 0.22;
-      stem.rotation.x = Math.sin(ang) * 0.22;
-      bushGroup.add(stem);
-
-      for (let l = 0; l < 3; l++) {
-        const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.85, 5), hempLeafMat);
-        leaf.position.set(
-          Math.cos(ang) * (0.42 + l * 0.1),
-          0.7 + l * 0.28,
-          Math.sin(ang) * (0.42 + l * 0.1),
-        );
-        leaf.rotation.set(0.8, ang, 0.6);
-        leaf.castShadow = true;
-        bushGroup.add(leaf);
-      }
-    }
     scene.add(bushGroup);
     let bushHP = 100;
     let bushRespawnAt = 0;
 
     // 4) GEAR WORKSTATION / CRAFTING WORKBENCH
-    const benchGroup = new THREE.Group();
+    const benchGroup = buildWorkbench3D(textures, maxAnisotropy);
     benchGroup.position.set(0.5, 0.2, -7.2);
-    const benchMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.7 });
-    const steelMat = new THREE.MeshStandardMaterial({
-      color: 0x64748b,
-      roughness: 0.35,
-      metalness: 0.6,
-    });
-    const benchTop = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.22, 1.5), benchMat);
-    benchTop.position.set(0, 1.05, 0);
-    benchTop.castShadow = true;
-    benchGroup.add(benchTop);
-
-    [
-      [-1.4, -0.6],
-      [1.4, -0.6],
-      [-1.4, 0.6],
-      [1.4, 0.6],
-    ].forEach(([lx, lz]) => {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.05, 0.18), steelMat);
-      leg.position.set(lx, 0.52, lz);
-      leg.castShadow = true;
-      benchGroup.add(leg);
-    });
-
-    const anvil = new THREE.Mesh(
-      new THREE.BoxGeometry(0.7, 0.35, 0.4),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.3 }),
-    );
-    anvil.position.set(-0.85, 1.32, 0);
-    const blueprint = new THREE.Mesh(
-      new THREE.BoxGeometry(0.95, 0.03, 0.7),
-      new THREE.MeshBasicMaterial({ color: 0x2563eb }),
-    );
-    blueprint.position.set(0.2, 1.18, 0.1);
-    const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.2, 8), steelMat);
-    lampPost.position.set(1.2, 1.65, -0.45);
-    const lampGlow = new THREE.Mesh(
-      new THREE.SphereGeometry(0.16, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0xfb923c }),
-    );
-    lampGlow.position.set(1.2, 2.25, -0.35);
-    const benchSign = new THREE.Mesh(
-      new THREE.BoxGeometry(2.9, 0.65, 0.12),
-      new THREE.MeshBasicMaterial({ map: makeSignTexture('WORKBENCH [C]', '#fb923c', '#fed7aa') }),
-    );
-    benchSign.position.set(0, 2.55, 0);
-    benchGroup.add(anvil, blueprint, lampPost, lampGlow, benchSign);
     scene.add(benchGroup);
 
-    // 5) TRADE SHOP STALL
-    const shopGroup = new THREE.Group();
+    // 5) TRADE SHOP PAVILION & NPC TRADER
+    const shopGroup = buildShop3D(textures, maxAnisotropy);
     shopGroup.position.set(8.2, 0.2, -3.8);
     shopGroup.rotation.y = -0.55;
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
-    const metalMat = new THREE.MeshStandardMaterial({
-      color: 0x475569,
-      roughness: 0.45,
-      metalness: 0.45,
-    });
-    const counter = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.15, 1.4), woodMat);
-    counter.position.set(0, 0.57, 0);
-    counter.castShadow = true;
-    counter.receiveShadow = true;
-    shopGroup.add(counter);
-
-    [-1.9, 1.9].forEach((px) => {
-      [-0.5, 0.5].forEach((pz) => {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.1, 0.18), woodMat);
-        post.position.set(px, 1.55, pz);
-        post.castShadow = true;
-        shopGroup.add(post);
-      });
-    });
-
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.22, 2.4), metalMat);
-    roof.position.set(0, 3.15, 0);
-    roof.castShadow = true;
-    shopGroup.add(roof);
-
-    const signBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(3.4, 0.75, 0.15),
-      new THREE.MeshBasicMaterial({ map: makeSignTexture('TRADE SHOP [E]', '#facc15', '#facc15') }),
-    );
-    signBoard.position.set(0, 3.65, 0.9);
-    shopGroup.add(signBoard);
-
-    const npcBody = new THREE.Mesh(
-      new THREE.BoxGeometry(0.7, 1.1, 0.45),
-      new THREE.MeshStandardMaterial({ color: 0x1d4ed8 }),
-    );
-    npcBody.position.set(0, 1.1, -0.35);
-    const npcHead = new THREE.Mesh(
-      new THREE.BoxGeometry(0.45, 0.45, 0.45),
-      new THREE.MeshStandardMaterial({ color: 0xfdba74 }),
-    );
-    npcHead.position.set(0, 1.95, -0.35);
-    shopGroup.add(npcBody, npcHead);
     scene.add(shopGroup);
 
     // 6) TACTICAL TARGET DUMMY (For Combat Mastery & Gun Upgrade Damage Testing)
-    const targetGroup = new THREE.Group();
+    const {
+      group: targetGroup,
+      dummyPivot,
+      targetHitMeshes,
+    } = buildTargetDummy3D(textures, maxAnisotropy);
     targetGroup.position.set(4.8, 0.2, -10.8);
-    const targetBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.6, 0.72, 0.16, 16),
-      steelMat,
-    );
-    targetBase.position.y = 0.08;
-    const targetPost = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.1, 1.5, 10),
-      woodMat,
-    );
-    targetPost.position.y = 0.82;
-
-    const dummyPivot = new THREE.Group();
-    dummyPivot.position.set(0, 0.8, 0);
-    const dummyTorso = new THREE.Mesh(
-      new THREE.BoxGeometry(0.82, 0.95, 0.28),
-      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5 }),
-    );
-    dummyTorso.position.y = 0.55;
-    dummyTorso.castShadow = true;
-    dummyTorso.userData = { targetZone: 'body' };
-
-    const bullseye = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.24, 0.24, 0.3, 16),
-      new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 }),
-    );
-    bullseye.rotation.x = Math.PI / 2;
-    bullseye.position.set(0, 0.6, 0.02);
-    bullseye.userData = { targetZone: 'body' };
-
-    const dummyHead = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.42, 0.34),
-      new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.55, roughness: 0.35 }),
-    );
-    dummyHead.position.y = 1.28;
-    dummyHead.castShadow = true;
-    dummyHead.userData = { targetZone: 'head' };
-
-    const targetSign = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 0.48, 0.1),
-      new THREE.MeshBasicMaterial({ map: makeSignTexture('COMBAT TARGET', '#ef4444', '#fecaca') }),
-    );
-    targetSign.position.set(0, 1.85, 0);
-
-    dummyPivot.add(dummyTorso, bullseye, dummyHead, targetSign);
-    targetGroup.add(targetBase, targetPost, dummyPivot);
     scene.add(targetGroup);
-
-    const targetHitMeshes = [dummyTorso, bullseye, dummyHead];
     let dummyHitTilt = 0;
 
     // 7) EVOLVING MANOR OUTPOST CABIN / CITADEL
@@ -730,138 +382,259 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     scene.add(manorGroup);
 
     const rebuildManor3D = (lv: number) => {
-      while (manorGroup.children.length > 0) {
-        const child = manorGroup.children[0];
-        manorGroup.remove(child);
-        if (child instanceof THREE.Mesh) {
-          child.geometry.dispose();
-        }
-      }
-
-      const tier = lv >= 15 ? 5 : lv >= 10 ? 4 : lv >= 6 ? 3 : lv >= 3 ? 2 : 1;
-      const wallCol =
-        tier >= 5 ? 0x0f172a : tier >= 4 ? 0x334155 : tier >= 3 ? 0x475569 : 0x78350f;
-      const accentCol =
-        tier >= 5 ? 0x22d3ee : tier >= 4 ? 0xfacc15 : tier >= 3 ? 0x38bdf8 : 0xf59e0b;
-
-      const baseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 });
-      const wallMat = new THREE.MeshStandardMaterial({
-        color: wallCol,
-        metalness: tier >= 4 ? 0.55 : 0.12,
-        roughness: tier >= 4 ? 0.35 : 0.78,
-      });
-      const trimMat = new THREE.MeshStandardMaterial({
-        color: accentCol,
-        metalness: 0.65,
-        roughness: 0.3,
-        emissive: tier >= 5 ? accentCol : 0x000000,
-        emissiveIntensity: tier >= 5 ? 0.35 : 0,
-      });
-
-      const foundation = new THREE.Mesh(
-        new THREE.BoxGeometry(tier >= 3 ? 4.4 : 3.4, 0.35, tier >= 3 ? 3.8 : 3.0),
-        baseMat,
-      );
-      foundation.position.y = 0.175;
-      foundation.receiveShadow = true;
-      manorGroup.add(foundation);
-
-      if (tier === 1) {
-        // Tier 1: Outpost Shelter Posts + Sloped Plank Roof
-        [
-          [-1.3, -1.1],
-          [1.3, -1.1],
-          [-1.3, 1.1],
-          [1.3, 1.1],
-        ].forEach(([px, pz]) => {
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.3, 0.18), wallMat);
-          post.position.set(px, 1.32, pz);
-          post.castShadow = true;
-          manorGroup.add(post);
-        });
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.18, 3.1), wallMat);
-        roof.position.set(0, 2.55, 0);
-        roof.rotation.x = 0.12;
-        roof.castShadow = true;
-        manorGroup.add(roof);
-      } else {
-        // Tier 2+: Enclosed Manor Walls + Glowing Window + Door
-        const h1 = 2.4;
-        const w1 = tier >= 3 ? 3.8 : 3.0;
-        const d1 = tier >= 3 ? 3.2 : 2.6;
-        const body = new THREE.Mesh(new THREE.BoxGeometry(w1, h1, d1), wallMat);
-        body.position.set(0, 0.35 + h1 / 2, 0);
-        body.castShadow = true;
-        body.receiveShadow = true;
-        manorGroup.add(body);
-
-        const door = new THREE.Mesh(
-          new THREE.BoxGeometry(0.8, 1.65, 0.12),
-          new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.8 }),
-        );
-        door.position.set(0, 1.18, d1 / 2 + 0.02);
-        const win1 = new THREE.Mesh(
-          new THREE.BoxGeometry(0.65, 0.65, 0.12),
-          new THREE.MeshBasicMaterial({ color: 0xfef08a }),
-        );
-        win1.position.set(-1.0, 1.6, d1 / 2 + 0.02);
-        const win2 = win1.clone();
-        win2.position.set(1.0, 1.6, d1 / 2 + 0.02);
-        manorGroup.add(door, win1, win2);
-
-        if (tier >= 4) {
-          // Second Story Upper Wing
-          const h2 = 2.0;
-          const upper = new THREE.Mesh(new THREE.BoxGeometry(w1 * 0.72, h2, d1 * 0.72), wallMat);
-          upper.position.set(0, 0.35 + h1 + h2 / 2, -0.15);
-          upper.castShadow = true;
-          manorGroup.add(upper);
-
-          const balcony = new THREE.Mesh(new THREE.BoxGeometry(w1 * 0.9, 0.15, 0.8), trimMat);
-          balcony.position.set(0, 0.35 + h1 + 0.08, d1 * 0.42);
-          manorGroup.add(balcony);
-        }
-
-        const roofY = tier >= 4 ? 0.35 + h1 + 2.0 : 0.35 + h1;
-        const roof = new THREE.Mesh(
-          new THREE.ConeGeometry(tier >= 4 ? 2.4 : 2.7, tier >= 4 ? 1.4 : 1.1, 4),
-          trimMat,
-        );
-        roof.rotation.y = Math.PI / 4;
-        roof.position.set(0, roofY + (tier >= 4 ? 0.65 : 0.52), tier >= 4 ? -0.15 : 0);
-        roof.castShadow = true;
-        manorGroup.add(roof);
-      }
-
-      // Tier 3+ Side Watchtower Pillar
-      if (tier >= 3) {
-        const tower = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.45, 0.55, tier >= 5 ? 4.8 : 3.6, 8),
-          wallMat,
-        );
-        tower.position.set(2.35, tier >= 5 ? 2.4 : 1.8, -0.8);
-        tower.castShadow = true;
-        const beacon = new THREE.Mesh(
-          new THREE.SphereGeometry(0.24, 10, 10),
-          new THREE.MeshBasicMaterial({ color: accentCol }),
-        );
-        beacon.position.set(2.35, tier >= 5 ? 5.0 : 3.8, -0.8);
-        manorGroup.add(tower, beacon);
-      }
-
-      const manorSignY = tier >= 4 ? 5.9 : tier >= 2 ? 4.2 : 3.35;
-      const manorSign = new THREE.Mesh(
-        new THREE.BoxGeometry(3.2, 0.72, 0.14),
-        new THREE.MeshBasicMaterial({
-          map: makeSignTexture(`MANOR Lv.${lv} [M]`, '#38bdf8', '#e0f2fe'),
-        }),
-      );
-      manorSign.position.set(0, manorSignY, 1.35);
-      manorGroup.add(manorSign);
+      populateManorGroup3D(manorGroup, lv, textures, maxAnisotropy);
     };
 
     manorRebuildRef.current = rebuildManor3D;
     rebuildManor3D(propsRef.current.manorLv);
+
+    // 8) HELIPAD / STORY AREA OPERATION RADIO BEACON
+    const {
+      group: opGroup,
+      opBeacon,
+      radarDish,
+    } = buildHelipad3D(textures, maxAnisotropy);
+    opGroup.position.set(7.6, 0.2, 6.4);
+    opGroup.rotation.y = -0.68;
+    scene.add(opGroup);
+
+    // 8B) CENTRAL OUTPOST GENERATOR CORE (Horde Defense Objective)
+    const {
+      group: coreGroup,
+      coreCrystal,
+      coreCrystalMat,
+      coreRing,
+      coreRingMat,
+    } = buildGeneratorCore3D(textures, maxAnisotropy);
+    coreGroup.position.set(0, 0.2, 0);
+    scene.add(coreGroup);
+
+    // 9) STORY OPERATION & INFECTED HORDE ZOMBIES + LOOT CRATES
+    interface ZombieEntity {
+      id: number;
+      kind: ZombieKind;
+      name: string;
+      group: THREE.Group;
+      torso: THREE.Mesh;
+      head: THREE.Mesh;
+      armL: THREE.Mesh;
+      armR: THREE.Mesh;
+      legL: THREE.Mesh;
+      legR: THREE.Mesh;
+      hpBar: THREE.Group;
+      hpFill: THREE.Mesh;
+      hp: number;
+      maxHp: number;
+      speed: number;
+      dmg: number;
+      scale: number;
+      role: 'core' | 'player';
+      aggroUntil: number;
+      nextAttackAt: number;
+      flashUntil: number;
+      baseBodyHex: number;
+      baseHeadHex: number;
+    }
+
+    interface LootCrateEntity {
+      group: THREE.Group;
+      drop: { nd: number; gb: number; ammo: number; itemId: string; qty: number };
+    }
+
+    let nextZombieId = 1;
+    const activeZombies: ZombieEntity[] = [];
+    const zombieHitMeshes: THREE.Object3D[] = [];
+    const lootCrates: LootCrateEntity[] = [];
+    let stageTotalCount = 0;
+    let stageClearedSent = false;
+    let lastOpHudKey = '';
+    let lastHordeHudKey = '';
+
+    const disposeObjectTree = (root: THREE.Object3D) => {
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach((m) => m.dispose());
+          } else {
+            obj.material.dispose();
+          }
+        }
+      });
+    };
+
+    const emitHudNow = (force = false) => {
+      const stage = propsRef.current.operationStage;
+      const hWave = propsRef.current.hordeWave;
+      const boss = activeZombies.find((z) => z.kind === 'boss');
+
+      if (stage === null) {
+        if (force || lastOpHudKey !== 'null') {
+          lastOpHudKey = 'null';
+          propsRef.current.onOperationHudUpdate(null);
+        }
+      } else {
+        const key = `${stage}|${activeZombies.length}|${stageTotalCount}|${boss ? boss.hp : 0}`;
+        if (force || key !== lastOpHudKey) {
+          lastOpHudKey = key;
+          propsRef.current.onOperationHudUpdate({
+            stage,
+            aliveCount: activeZombies.length,
+            totalCount: stageTotalCount,
+            ...(boss
+              ? {
+                  bossName: boss.name,
+                  bossHp: Math.max(0, Math.round(boss.hp)),
+                  bossMaxHp: boss.maxHp,
+                }
+              : {}),
+          });
+        }
+      }
+
+      if (hWave === null) {
+        if (force || lastHordeHudKey !== 'null') {
+          lastHordeHudKey = 'null';
+          propsRef.current.onHordeHudUpdate(null);
+        }
+      } else {
+        const hKey = `${hWave}|${activeZombies.length}|${stageTotalCount}|${boss ? boss.hp : 0}`;
+        if (force || hKey !== lastHordeHudKey) {
+          lastHordeHudKey = hKey;
+          propsRef.current.onHordeHudUpdate({
+            wave: hWave,
+            aliveCount: activeZombies.length,
+            totalCount: stageTotalCount,
+            isBossWave: hWave % 5 === 0,
+            ...(boss
+              ? {
+                  bossName: boss.name,
+                  bossHp: Math.max(0, Math.round(boss.hp)),
+                  bossMaxHp: boss.maxHp,
+                }
+              : {}),
+          });
+        }
+      }
+    };
+
+    const spawnLootCrate = (pos: THREE.Vector3, kind: ZombieKind) => {
+      const drop = rollZombieCrateDrop(kind);
+      const group = buildLootCrate3D(kind, textures);
+      group.position.set(pos.x, 0.45, pos.z);
+      scene.add(group);
+      lootCrates.push({ group, drop });
+    };
+
+    const spawnZombie = (
+      kind: ZombieKind,
+      angle: number,
+      radius: number,
+      hpScale: number,
+      speedScale = 1,
+      dmgScale = 1,
+      role: 'core' | 'player' = 'player',
+    ) => {
+      const stats = ZOMBIE_STATS[kind];
+      const id = nextZombieId++;
+      const s = stats.scale;
+      const zRig = buildZombie3D(id, kind, s, stats.bodyHex, stats.eyeHex, textures);
+      zRig.group.position.set(Math.cos(angle) * radius, 0.2, Math.sin(angle) * radius);
+
+      scene.add(zRig.group);
+      zombieHitMeshes.push(zRig.torso, zRig.head);
+
+      const maxHp = Math.round(stats.hp * hpScale);
+      activeZombies.push({
+        id,
+        kind,
+        name: stats.name,
+        group: zRig.group,
+        torso: zRig.torso,
+        head: zRig.head,
+        armL: zRig.armL,
+        armR: zRig.armR,
+        legL: zRig.legL,
+        legR: zRig.legR,
+        hpBar: zRig.hpBar,
+        hpFill: zRig.hpFill,
+        hp: maxHp,
+        maxHp,
+        speed: stats.speed * speedScale,
+        dmg: Math.max(4, Math.round(stats.dmg * dmgScale)),
+        scale: s,
+        role,
+        aggroUntil: 0,
+        nextAttackAt: 0,
+        flashUntil: 0,
+        baseBodyHex: stats.bodyHex,
+        baseHeadHex: zRig.baseHeadHex,
+      });
+    };
+
+    const syncCombatState = (opStage: number | null, hWave: number | null) => {
+      while (activeZombies.length > 0) {
+        const z = activeZombies.pop()!;
+        scene.remove(z.group);
+        disposeObjectTree(z.group);
+      }
+      zombieHitMeshes.length = 0;
+
+      while (lootCrates.length > 0) {
+        const c = lootCrates.pop()!;
+        scene.remove(c.group);
+        disposeObjectTree(c.group);
+      }
+
+      stageTotalCount = 0;
+      stageClearedSent = false;
+
+      if (opStage !== null) {
+        const stageDef = OPERATION_CHAPTER.stages.find((st) => st.stage === opStage);
+        if (stageDef) {
+          const hpScale = 1 + Math.min(3, propsRef.current.operationsCleared) * 0.12;
+          const spawnList: ZombieKind[] = [];
+          stageDef.enemies.forEach((entry) => {
+            for (let i = 0; i < entry.count; i++) spawnList.push(entry.kind);
+          });
+          stageTotalCount = spawnList.length;
+          spawnList.forEach((kind, idx) => {
+            const angle = (idx / Math.max(1, spawnList.length)) * Math.PI * 2 + Math.random() * 0.35;
+            const radius = 11.8 + Math.random() * 3.0;
+            spawnZombie(kind, angle, radius, hpScale, 1, 1, 'player');
+          });
+        }
+      } else if (hWave !== null) {
+        const waveSpec = generateHordeWave(hWave);
+        const spawnList: ZombieKind[] = [];
+        waveSpec.enemies.forEach((entry) => {
+          for (let i = 0; i < entry.count; i++) spawnList.push(entry.kind);
+        });
+        stageTotalCount = spawnList.length;
+        spawnList.forEach((kind, idx) => {
+          const angle = (idx / Math.max(1, spawnList.length)) * Math.PI * 2 + Math.random() * 0.35;
+          const radius = 12.6 + Math.random() * 2.8;
+          const role: 'core' | 'player' =
+            kind === 'walker' || kind === 'armored' ? 'core' : 'player';
+          spawnZombie(
+            kind,
+            angle,
+            radius,
+            waveSpec.hpMult,
+            waveSpec.speedMult,
+            waveSpec.dmgMult,
+            role,
+          );
+        });
+      }
+
+      emitHudNow(true);
+    };
+
+    syncCombatStateRef.current = syncCombatState;
+    if (propsRef.current.operationStage !== null || propsRef.current.hordeWave !== null) {
+      syncCombatState(propsRef.current.operationStage, propsRef.current.hordeWave);
+    }
 
     // First-person viewmodel
     const viewGroup = new THREE.Group();
@@ -872,82 +645,24 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       new THREE.SphereGeometry(0.08, 8, 8),
       new THREE.MeshBasicMaterial({ color: 0xfef08a }),
     );
-    muzzleFlash.position.set(0, 0.05, -0.58);
+    muzzleFlash.position.set(0, 0.03, -0.68);
     muzzleFlash.visible = false;
     viewGroup.add(muzzleFlash);
 
     const rebuildViewModel = (w: OwnedWeapon) => {
       while (viewGroup.children.length > 1) {
-        viewGroup.remove(viewGroup.children[1]);
+        const old = viewGroup.children[1];
+        viewGroup.remove(old);
+        disposeObjectTree(old);
       }
-      const edMeta = EDITION_INFO[w.edition || 'standard'] || EDITION_INFO.standard;
-      const paintNum = w.paintHex ? parseInt(w.paintHex.replace('#', ''), 16) : null;
-      const skinHex =
-        paintNum !== null && !Number.isNaN(paintNum)
-          ? paintNum
-          : w.edition && w.edition !== 'standard'
-          ? edMeta.colorHex
-          : w.color || 0x94a3b8;
-
-      if (w.id === 'axe' || w.id === 'pickaxe') {
-        const handle = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.022, 0.026, 0.62, 8),
-          new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 }),
-        );
-        handle.rotation.x = 0.7;
-        viewGroup.add(handle);
-        if (w.id === 'axe') {
-          const blade = new THREE.Mesh(
-            new THREE.BoxGeometry(0.03, 0.18, 0.15),
-            new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.55, roughness: 0.35 }),
-          );
-          blade.position.set(0, 0.15, -0.2);
-          viewGroup.add(blade);
-        } else {
-          const pickHead = new THREE.Mesh(
-            new THREE.BoxGeometry(0.04, 0.05, 0.34),
-            new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.75, roughness: 0.3 }),
-          );
-          pickHead.position.set(0, 0.18, -0.21);
-          pickHead.rotation.x = 0.5;
-          viewGroup.add(pickHead);
-        }
-      } else if (w.isMelee) {
-        if (w.id === 'steel_shield') {
-          const shield = new THREE.Mesh(
-            new THREE.BoxGeometry(0.38, 0.54, 0.05),
-            new THREE.MeshStandardMaterial({ color: skinHex, metalness: 0.72, roughness: 0.3 }),
-          );
-          shield.position.set(-0.14, 0.04, -0.1);
-          const visor = new THREE.Mesh(
-            new THREE.BoxGeometry(0.22, 0.08, 0.06),
-            new THREE.MeshBasicMaterial({ color: parseInt(edMeta.lensHex.replace('#', ''), 16) }),
-          );
-          visor.position.set(-0.14, 0.16, -0.1);
-          viewGroup.add(shield, visor);
-        } else {
-          const handle = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.02, 0.022, 0.24, 8),
-            new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.7 }),
-          );
-          handle.rotation.x = 0.7;
-          const bladeLen = w.id === 'zanbato' ? 0.82 : 0.62;
-          const bladeWidth = w.id === 'zanbato' ? 0.12 : 0.055;
-          const blade = new THREE.Mesh(
-            new THREE.BoxGeometry(0.02, bladeWidth, bladeLen),
-            new THREE.MeshStandardMaterial({ color: skinHex, metalness: 0.82, roughness: 0.22 }),
-          );
-          blade.position.set(0, 0.12, -0.26);
-          blade.rotation.x = -0.65;
-          viewGroup.add(handle, blade);
-        }
-      } else if (w.type === 'Bow') {
-        viewGroup.add(buildBow3D(w));
-      } else if (w.id === 'shadowfly' || w.id === 'crimson_dualies') {
-        viewGroup.add(buildSingleGun3D(w, false), buildSingleGun3D(w, true));
-      } else {
-        viewGroup.add(buildSingleGun3D(w, false));
-      }
+      const isPistol =
+        w.type === 'Pistol' || w.id === 'shadowfly' || w.id === 'crimson_dualies';
+      muzzleFlash.position.set(
+        0,
+        0.032,
+        w.type === 'Sniper' ? -0.88 : isPistol ? -0.32 : -0.68,
+      );
+      viewGroup.add(buildWeaponViewModel3D(w, textures));
     };
     viewModelRebuildRef.current = rebuildViewModel;
     rebuildViewModel(propsRef.current.equippedWeapon);
@@ -956,12 +671,41 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       renderer.compile(scene, camera);
     }
 
-    // Tracers & sparks
+    // 3D Tactical Drone Companion
+    const { droneGroup, droneCoreMat, droneRotors } = buildDrone3D(textures);
+    scene.add(droneGroup);
+
+    // Tracers, animated hit sparks, impact flashes & floating damage numbers
     const tracers: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number; color: number }[] = [];
-    const sparks: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number }[] = [];
+    const sparks: {
+      mesh: THREE.Mesh;
+      mat: THREE.MeshBasicMaterial;
+      vel: THREE.Vector3;
+      life: number;
+      maxLife: number;
+    }[] = [];
+    const impactFlashes: {
+      mesh: THREE.Mesh;
+      mat: THREE.MeshBasicMaterial;
+      life: number;
+      maxLife: number;
+      targetScale: number;
+    }[] = [];
+    const floatingDamages: {
+      el: HTMLSpanElement;
+      worldPos: THREE.Vector3;
+      velX: number;
+      velY: number;
+      velZ: number;
+      life: number;
+      maxLife: number;
+      isCrit: boolean;
+      isHead: boolean;
+    }[] = [];
 
     const tracerGeo = new THREE.SphereGeometry(0.055, 6, 6);
-    const sparkGeo = new THREE.BoxGeometry(0.07, 0.07, 0.07);
+    const sparkGeo = new THREE.BoxGeometry(0.036, 0.036, 0.24);
+    const impactRingGeo = new THREE.RingGeometry(0.08, 0.145, 16);
 
     function spawnTracer(dir: THREE.Vector3, tracerColor: number) {
       const mat = new THREE.MeshBasicMaterial({ color: tracerColor });
@@ -971,22 +715,139 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       tracers.push({ mesh, vel: dir.clone().multiplyScalar(92), life: 1.0, color: tracerColor });
     }
 
-    function spawnSparks(pos: THREE.Vector3, color: number, count: number) {
-      const mat = new THREE.MeshBasicMaterial({ color });
+    function spawnTracerFrom(origin: THREE.Vector3, dir: THREE.Vector3, tracerColor: number) {
+      const mat = new THREE.MeshBasicMaterial({ color: tracerColor });
+      const mesh = new THREE.Mesh(tracerGeo, mat);
+      mesh.position.copy(origin);
+      scene.add(mesh);
+      tracers.push({ mesh, vel: dir.clone().multiplyScalar(78), life: 0.75, color: tracerColor });
+    }
+
+    function spawnSparks(pos: THREE.Vector3, color: number, count: number, boost = 1) {
       for (let i = 0; i < count; i++) {
+        const isCoreWhite = count >= 6 && i < Math.max(1, Math.floor(count * 0.28));
+        const mat = new THREE.MeshBasicMaterial({
+          color: isCoreWhite ? 0xffffff : color,
+          transparent: true,
+          opacity: 1,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
         const m = new THREE.Mesh(sparkGeo, mat);
         m.position.copy(pos);
+        const theta = Math.random() * Math.PI * 2;
+        const speed = (3.8 + Math.random() * 6.2) * boost;
+        const vel = new THREE.Vector3(
+          Math.cos(theta) * speed,
+          (1.6 + Math.random() * 4.4) * boost,
+          Math.sin(theta) * speed,
+        );
+        _sparkLookTarget.copy(m.position).add(vel);
+        m.lookAt(_sparkLookTarget);
         scene.add(m);
+        const maxLife = 0.26 + Math.random() * 0.2;
         sparks.push({
           mesh: m,
-          vel: new THREE.Vector3(
-            (Math.random() - 0.5) * 5,
-            Math.random() * 4 + 1.5,
-            (Math.random() - 0.5) * 5,
-          ),
-          life: 0.45,
+          mat,
+          vel,
+          life: maxLife,
+          maxLife,
         });
       }
+
+      if (count >= 5) {
+        const ringMat = new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.92,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const ring = new THREE.Mesh(impactRingGeo, ringMat);
+        ring.position.copy(pos);
+        ring.quaternion.copy(camera.quaternion);
+        scene.add(ring);
+        impactFlashes.push({
+          mesh: ring,
+          mat: ringMat,
+          life: 0.18,
+          maxLife: 0.18,
+          targetScale: boost > 1.15 ? 3.8 : 2.8,
+        });
+      }
+    }
+
+    function spawnFloatingDamage(
+      worldPos: THREE.Vector3,
+      dmg: number,
+      isCrit: boolean,
+      isHead: boolean,
+      isSplash = false,
+      customHex?: number,
+    ) {
+      const layer = dmgLayerRef.current;
+      if (!layer || dmg <= 0) return;
+
+      while (floatingDamages.length >= 36) {
+        const oldest = floatingDamages.shift();
+        oldest?.el.remove();
+      }
+
+      const el = document.createElement('span');
+      el.style.position = 'absolute';
+      el.style.left = '0';
+      el.style.top = '0';
+      el.style.pointerEvents = 'none';
+      el.style.userSelect = 'none';
+      el.style.whiteSpace = 'nowrap';
+      el.style.fontFamily = '"Chakra Petch", ui-monospace, monospace';
+      el.style.fontWeight = '800';
+      el.style.lineHeight = '1';
+      el.style.willChange = 'transform, opacity';
+      el.style.textShadow =
+        '0 2px 6px rgba(2, 6, 23, 0.96), 0 0 2px rgba(0, 0, 0, 0.98)';
+
+      if (isHead) {
+        el.textContent = `HEADSHOT ${dmg}!`;
+        el.style.color = '#fde047';
+        el.style.fontSize = '21px';
+      } else if (isCrit) {
+        el.textContent = `${dmg}!`;
+        el.style.color = '#fb923c';
+        el.style.fontSize = '19px';
+      } else if (isSplash) {
+        el.textContent = `-${dmg}`;
+        el.style.color = '#f97316';
+        el.style.fontSize = '15px';
+      } else if (customHex !== undefined) {
+        el.textContent = `${dmg}`;
+        el.style.color = `#${customHex.toString(16).padStart(6, '0')}`;
+        el.style.fontSize = '15px';
+      } else {
+        el.textContent = `${dmg}`;
+        el.style.color = '#f8fafc';
+        el.style.fontSize = '16px';
+      }
+
+      layer.appendChild(el);
+      const maxLife = isHead || isCrit ? 0.92 : 0.76;
+      const startPos = worldPos.clone();
+      startPos.x += (Math.random() - 0.5) * 0.28;
+      startPos.y += 0.22 + Math.random() * 0.16;
+      startPos.z += (Math.random() - 0.5) * 0.28;
+
+      floatingDamages.push({
+        el,
+        worldPos: startPos,
+        velX: (Math.random() - 0.5) * 0.7,
+        velY: isHead || isCrit ? 2.3 : 1.85,
+        velZ: (Math.random() - 0.5) * 0.7,
+        life: maxLife,
+        maxLife,
+        isCrit,
+        isHead,
+      });
     }
 
     // Controls & Anti-Auto-Run Input Safety
@@ -1013,6 +874,8 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     const isNearShop = () => distTo(shopGroup) < 5.2;
     const isNearBench = () => distTo(benchGroup) < 4.5;
     const isNearManor = () => distTo(manorGroup) < 5.2;
+    const isNearOp = () => distTo(opGroup) < 5.0;
+    const isNearCore = () => distTo(coreGroup) < 4.8;
     const isNearTree = () => distTo(treeGroup) < 4.5;
     const isNearRock = () => distTo(rockGroup) < 4.5;
     const isNearBush = () => distTo(bushGroup) < 4.0;
@@ -1030,6 +893,109 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         bushRespawnAt = performance.now() + 2000;
       }
       propsRef.current.onHarvestBush(depleted);
+    };
+
+    let nextDroneShotAt = 0;
+    let nextJetSparkAt = 0;
+
+    const applyZombieDamage = (
+      zombieId: number,
+      dmg: number,
+      hitPoint: THREE.Vector3,
+      isHead: boolean,
+      tracerHex: number,
+      allowSplash = false,
+    ): number => {
+      const z = activeZombies.find((item) => item.id === zombieId);
+      if (!z || z.hp <= 0) return 0;
+      let totalDealt = dmg;
+      z.hp = Math.max(0, z.hp - dmg);
+      z.aggroUntil = performance.now() + 5000;
+      z.flashUntil = performance.now() + 110;
+      (z.torso.material as THREE.MeshStandardMaterial).color.setHex(0xffffff);
+      (z.head.material as THREE.MeshStandardMaterial).color.setHex(0xffffff);
+
+      const kbX = z.group.position.x - playerRig.position.x;
+      const kbZ = z.group.position.z - playerRig.position.z;
+      const kbLen = Math.hypot(kbX, kbZ) || 1;
+      const kbStrength = z.kind === 'boss' ? 0.14 : 0.38;
+      z.group.position.x += (kbX / kbLen) * kbStrength;
+      z.group.position.z += (kbZ / kbLen) * kbStrength;
+
+      const barW = 1.15 * Math.min(1.6, z.scale) - 0.04;
+      const ratio = Math.max(0, z.hp / z.maxHp);
+      z.hpFill.scale.x = Math.max(0.001, ratio);
+      z.hpFill.position.x = -((1 - ratio) * barW) / 2;
+
+      spawnSparks(hitPoint, isHead ? 0xfacc15 : tracerHex, isHead ? 10 : 7, isHead ? 1.3 : 1.05);
+
+      if (allowSplash) {
+        const splashDmg = Math.round(dmg * 0.65);
+        activeZombies.forEach((other) => {
+          if (other.id === z.id || other.hp <= 0) return;
+          const d = other.group.position.distanceTo(z.group.position);
+          if (d <= 3.6) {
+            other.hp = Math.max(0, other.hp - splashDmg);
+            other.flashUntil = performance.now() + 110;
+            (other.torso.material as THREE.MeshStandardMaterial).color.setHex(0xf97316);
+            const oBarW = 1.15 * Math.min(1.6, other.scale) - 0.04;
+            const oRatio = Math.max(0, other.hp / other.maxHp);
+            other.hpFill.scale.x = Math.max(0.001, oRatio);
+            other.hpFill.position.x = -((1 - oRatio) * oBarW) / 2;
+            _splashOrigin.copy(other.group.position).setY(1.2);
+            spawnSparks(_splashOrigin, 0xf97316, 6, 1.15);
+            spawnFloatingDamage(_splashOrigin, splashDmg, false, false, true);
+            totalDealt += splashDmg;
+          }
+        });
+      }
+      return totalDealt;
+    };
+
+    const cleanupDeadZombies = () => {
+      const p = propsRef.current;
+      let anyDied = false;
+      for (let i = activeZombies.length - 1; i >= 0; i--) {
+        const z = activeZombies[i];
+        if (z.hp <= 0) {
+          anyDied = true;
+          _sparkOrigin.copy(z.group.position).setY(1.1);
+          spawnSparks(_sparkOrigin, 0xef4444, 12);
+          spawnLootCrate(z.group.position, z.kind);
+
+          const torsoIdx = zombieHitMeshes.indexOf(z.torso);
+          if (torsoIdx >= 0) zombieHitMeshes.splice(torsoIdx, 1);
+          const headIdx = zombieHitMeshes.indexOf(z.head);
+          if (headIdx >= 0) zombieHitMeshes.splice(headIdx, 1);
+
+          scene.remove(z.group);
+          disposeObjectTree(z.group);
+          activeZombies.splice(i, 1);
+          p.onZombieKilled(z.kind);
+        }
+      }
+
+      if (anyDied) {
+        emitHudNow(true);
+        if (
+          activeZombies.length === 0 &&
+          !stageClearedSent &&
+          (p.operationStage !== null || p.hordeWave !== null)
+        ) {
+          stageClearedSent = true;
+          while (lootCrates.length > 0) {
+            const crate = lootCrates.pop()!;
+            p.onPickupCrate(crate.drop);
+            scene.remove(crate.group);
+            disposeObjectTree(crate.group);
+          }
+          if (p.operationStage !== null) {
+            p.onStageCleared(p.operationStage);
+          } else if (p.hordeWave !== null) {
+            p.onHordeWaveCleared(p.hordeWave);
+          }
+        }
+      }
     };
 
     const handlePrimaryAction = () => {
@@ -1094,16 +1060,30 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         camera.getWorldQuaternion(_worldQuat);
         _baseDir.set(0, 0, -1).applyQuaternion(_worldQuat);
         _raycaster.set(_rayOrigin, _baseDir);
-        _raycaster.far = 4.2;
-        const hits = _raycaster.intersectObjects(targetHitMeshes, false);
+        _raycaster.far = 4.4;
+        const hits = _raycaster.intersectObjects([...targetHitMeshes, ...zombieHitMeshes], false);
         if (hits.length > 0) {
           const hit = hits[0];
           const isHead = hit.object.userData.targetZone === 'head';
-          const isCrit = isHead || Math.random() * 100 < eff.critChance;
-          const dmg = Math.round(eff.perPelletDmg * (isHead ? 1.65 : isCrit ? 1.45 : 1));
-          spawnSparks(hit.point, isHead ? 0xfacc15 : eff.tracerHex, 7);
-          dummyHitTilt = Math.max(-0.45, dummyHitTilt - 0.25);
-          p.onHitTarget(dmg, isCrit, isHead);
+          const totalCrit = Math.min(95, eff.critChance + p.gearCritBonus);
+          const isCrit = isHead || Math.random() * 100 < totalCrit;
+          const dmg = Math.round(
+            eff.perPelletDmg * p.gearDmgMult * (isHead ? 1.7 : isCrit ? 1.45 : 1),
+          );
+          const zombieId = hit.object.userData.zombieId as number | undefined;
+          if (zombieId) {
+            const dealt = applyZombieDamage(zombieId, dmg, hit.point, isHead, eff.tracerHex, false);
+            if (dealt > 0) {
+              spawnFloatingDamage(hit.point, dmg, isCrit, isHead);
+            }
+            p.onHitZombie(dealt, isCrit, isHead);
+            cleanupDeadZombies();
+          } else {
+            spawnSparks(hit.point, isHead ? 0xfacc15 : eff.tracerHex, isHead ? 9 : 7, isHead ? 1.25 : 1.0);
+            spawnFloatingDamage(hit.point, dmg, isCrit, isHead);
+            dummyHitTilt = Math.max(-0.45, dummyHitTilt - 0.25);
+            p.onHitTarget(dmg, isCrit, isHead);
+          }
         }
       } else {
         const now = performance.now();
@@ -1123,14 +1103,23 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           w.type === 'Shotgun' || w.type === 'Sniper' || w.type === 'Heavy / Evo',
         );
 
+        const isExplosive =
+          w.id === 'howitzer' || w.id === 'assault_gl' || w.id === 'bazooka';
         const pellets = w.pellets || 1;
         camera.getWorldPosition(_rayOrigin);
         camera.getWorldQuaternion(_worldQuat);
         _baseDir.set(0, 0, -1).applyQuaternion(_worldQuat);
 
         let targetDmgTotal = 0;
+        let lastTargetHitPoint: THREE.Vector3 | null = null;
+        let zombieDmgTotal = 0;
         let anyCrit = false;
         let anyHeadshot = false;
+        const totalCrit = Math.min(95, eff.critChance + p.gearCritBonus);
+        const zombieHitMap = new Map<
+          number,
+          { dmg: number; pos: THREE.Vector3; isCrit: boolean; isHead: boolean }
+        >();
 
         for (let i = 0; i < pellets; i++) {
           const dir = _baseDir.clone();
@@ -1140,21 +1129,62 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           spawnTracer(dir, eff.tracerHex);
 
           _raycaster.set(_rayOrigin, dir);
-          _raycaster.far = 45;
-          const hits = _raycaster.intersectObjects(targetHitMeshes, false);
+          _raycaster.far = 48;
+          const hits = _raycaster.intersectObjects([...targetHitMeshes, ...zombieHitMeshes], false);
           if (hits.length > 0) {
             const hit = hits[0];
             const isHead = hit.object.userData.targetZone === 'head';
-            const isCrit = isHead || Math.random() * 100 < eff.critChance;
-            const dmg = Math.round(eff.perPelletDmg * (isHead ? 1.8 : isCrit ? 1.5 : 1));
-            targetDmgTotal += dmg;
+            const isCrit = isHead || Math.random() * 100 < totalCrit;
+            const dmg = Math.round(
+              eff.perPelletDmg * p.gearDmgMult * (isHead ? 1.85 : isCrit ? 1.5 : 1),
+            );
             if (isCrit) anyCrit = true;
             if (isHead) anyHeadshot = true;
-            spawnSparks(hit.point, isHead ? 0xfacc15 : eff.tracerHex, 5);
+
+            const zombieId = hit.object.userData.zombieId as number | undefined;
+            if (zombieId) {
+              zombieDmgTotal += applyZombieDamage(
+                zombieId,
+                dmg,
+                hit.point,
+                isHead,
+                eff.tracerHex,
+                isExplosive,
+              );
+              const prevEntry = zombieHitMap.get(zombieId);
+              if (prevEntry) {
+                prevEntry.dmg += dmg;
+                prevEntry.isCrit = prevEntry.isCrit || isCrit;
+                prevEntry.isHead = prevEntry.isHead || isHead;
+              } else {
+                zombieHitMap.set(zombieId, {
+                  dmg,
+                  pos: hit.point.clone(),
+                  isCrit,
+                  isHead,
+                });
+              }
+            } else {
+              targetDmgTotal += dmg;
+              lastTargetHitPoint = hit.point;
+              spawnSparks(hit.point, isHead ? 0xfacc15 : eff.tracerHex, isHead ? 7 : 5, isHead ? 1.2 : 1.0);
+            }
           }
         }
 
+        if (zombieHitMap.size > 0) {
+          zombieHitMap.forEach((entry) => {
+            spawnFloatingDamage(entry.pos, entry.dmg, entry.isCrit, entry.isHead);
+          });
+        }
+        if (zombieDmgTotal > 0) {
+          p.onHitZombie(zombieDmgTotal, anyCrit, anyHeadshot);
+          cleanupDeadZombies();
+        }
         if (targetDmgTotal > 0) {
+          if (lastTargetHitPoint) {
+            spawnFloatingDamage(lastTargetHitPoint, targetDmgTotal, anyCrit, anyHeadshot);
+          }
           dummyHitTilt = Math.max(-0.45, dummyHitTilt - 0.22);
           p.onHitTarget(targetDmgTotal, anyCrit, anyHeadshot);
         }
@@ -1218,7 +1248,27 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           else if (isNearBench() && !isNearShop()) p.onOpenModal('bench');
           else if (isNearShop()) p.onOpenModal('shop');
           else if (isNearManor()) p.onOpenModal('profile');
-          else p.onToast('Walk closer to the Trade Shop, Workbench, or Manor!');
+          else if (isNearOp()) p.onOpenModal('operation');
+          else if (isNearCore()) p.onOpenModal('horde');
+          else p.onToast('Walk closer to the Shop, Workbench, Manor, Helipad, or Outpost Core!');
+          return;
+        }
+        if (code === 'KeyO') {
+          if (p.modalOpen) p.onCloseModals();
+          else p.onOpenModal('operation');
+          return;
+        }
+        if (code === 'KeyG') {
+          if (p.modalOpen) p.onCloseModals();
+          else p.onOpenModal('horde');
+          return;
+        }
+        if (code === 'KeyV' && !p.modalOpen) {
+          p.onRepairCore();
+          return;
+        }
+        if (code === 'KeyH' && !p.modalOpen) {
+          p.onHealPlayer();
           return;
         }
         if (code === 'KeyC') {
@@ -1357,15 +1407,26 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
 
         if (_moveVec.lengthSq() > 0) {
           _moveVec.normalize().applyAxisAngle(_upAxis, yaw);
-          playerRig.position.addScaledVector(_moveVec, 7.5 * dt);
+          playerRig.position.addScaledVector(_moveVec, 7.5 * p.moveSpeedMult * dt);
         }
 
         if (keys['Space'] && isGrounded) {
-          velocityY = 6.5;
+          velocityY = 6.5 + p.jumpBonus;
           isGrounded = false;
+        } else if (keys['Space'] && !isGrounded && p.hasJetpack) {
+          velocityY = Math.min(4.6, velocityY + 28 * dt);
+          if (now >= nextJetSparkAt) {
+            nextJetSparkAt = now + 110;
+            _sparkOrigin.copy(playerRig.position).add(new THREE.Vector3(0, -1.1, 0));
+            spawnSparks(_sparkOrigin, 0x38bdf8, 3);
+          }
         }
         velocityY -= 18 * dt;
         playerRig.position.y += velocityY * dt;
+        if (playerRig.position.y > 11.5) {
+          playerRig.position.y = 11.5;
+          if (velocityY > 0) velocityY = 0;
+        }
         if (playerRig.position.y <= 1.7) {
           playerRig.position.y = 1.7;
           velocityY = 0;
@@ -1378,6 +1439,53 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           playerRig.position.x *= ratio;
           playerRig.position.z *= ratio;
         }
+      }
+
+      // Update 3D Tactical Drone Companion & Auto-Targeting
+      if (p.droneDps > 0) {
+        droneGroup.visible = true;
+        const dHex = parseInt(p.droneColor.replace('#', ''), 16) || 0x38bdf8;
+        droneCoreMat.color.setHex(dHex);
+        const sideX = Math.cos(yaw) * 0.95 + Math.sin(yaw) * 0.35;
+        const sideZ = -Math.sin(yaw) * 0.95 + Math.cos(yaw) * 0.35;
+        droneGroup.position.set(
+          playerRig.position.x + sideX,
+          playerRig.position.y + 0.45 + Math.sin(now * 0.005) * 0.12,
+          playerRig.position.z + sideZ,
+        );
+        droneRotors.forEach((r) => {
+          r.rotation.y += dt * 26;
+        });
+
+        if (!p.modalOpen && activeZombies.length > 0 && now >= nextDroneShotAt) {
+          let nearest = activeZombies[0];
+          let bestDist = Infinity;
+          for (let i = 0; i < activeZombies.length; i++) {
+            const z = activeZombies[i];
+            if (z.hp <= 0) continue;
+            const d = droneGroup.position.distanceTo(z.group.position);
+            if (d < bestDist) {
+              bestDist = d;
+              nearest = z;
+            }
+          }
+          if (nearest && nearest.hp > 0 && bestDist < 26) {
+            nextDroneShotAt = now + 1150;
+            const targetPos = nearest.group.position.clone().setY(1.25);
+            droneGroup.lookAt(targetPos);
+            const boltDir = targetPos.clone().sub(droneGroup.position).normalize();
+            spawnTracerFrom(droneGroup.position, boltDir, dHex);
+            const dealt = applyZombieDamage(nearest.id, p.droneDps, targetPos, false, dHex, false);
+            if (dealt > 0) {
+              spawnFloatingDamage(targetPos, p.droneDps, false, false, false, dHex);
+              cleanupDeadZombies();
+            }
+          }
+        } else {
+          droneGroup.rotation.y = yaw;
+        }
+      } else {
+        droneGroup.visible = false;
       }
 
       recoilOffset = THREE.MathUtils.damp(recoilOffset, 0, 14, dt);
@@ -1403,12 +1511,130 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
 
       for (let i = sparks.length - 1; i >= 0; i--) {
         const s = sparks[i];
-        s.vel.y -= 14 * dt;
+        s.vel.y -= 13 * dt;
+        s.vel.multiplyScalar(Math.max(0, 1 - 2.6 * dt));
         s.mesh.position.addScaledVector(s.vel, dt);
+        _sparkLookTarget.copy(s.mesh.position).add(s.vel);
+        s.mesh.lookAt(_sparkLookTarget);
         s.life -= dt;
+        const ratio = Math.max(0, s.life / s.maxLife);
+        s.mesh.scale.set(ratio, ratio, 0.45 + ratio * 0.95);
+        s.mat.opacity = Math.min(1, ratio * 1.4);
         if (s.life <= 0) {
           scene.remove(s.mesh);
+          s.mat.dispose();
           sparks.splice(i, 1);
+        }
+      }
+
+      for (let i = impactFlashes.length - 1; i >= 0; i--) {
+        const f = impactFlashes[i];
+        f.life -= dt;
+        const progress = Math.min(1, 1 - f.life / f.maxLife);
+        f.mesh.quaternion.copy(camera.quaternion);
+        f.mesh.scale.setScalar(1 + progress * f.targetScale);
+        f.mat.opacity = Math.max(0, 0.9 * (1 - progress));
+        if (f.life <= 0) {
+          scene.remove(f.mesh);
+          f.mat.dispose();
+          impactFlashes.splice(i, 1);
+        }
+      }
+
+      textures.oceanBump.offset.x = (textures.oceanBump.offset.x + dt * 0.025) % 1;
+      textures.oceanBump.offset.y = (textures.oceanBump.offset.y + dt * 0.016) % 1;
+
+      const beaconPulse = 0.85 + Math.sin(now * 0.006) * 0.22;
+      opBeacon.scale.setScalar(beaconPulse);
+      radarDish.rotation.y += dt * 0.85;
+
+      coreCrystal.rotation.y += dt * 1.4;
+      coreCrystal.position.y = 1.55 + Math.sin(now * 0.004) * 0.1;
+      const coreHex =
+        p.coreHpRatio > 0.5 ? 0x34d399 : p.coreHpRatio > 0.25 ? 0xfbbf24 : 0xf43f5e;
+      coreCrystalMat.color.setHex(coreHex);
+      coreCrystalMat.emissive.setHex(coreHex);
+      coreRing.visible = p.hordeWave !== null;
+      coreRingMat.color.setHex(p.coreHpRatio > 0.35 ? 0xf97316 : 0xf43f5e);
+
+      // Update active operation & horde zombies
+      if (!p.modalOpen && activeZombies.length > 0) {
+        camera.getWorldPosition(_camWorldPos);
+        for (let i = 0; i < activeZombies.length; i++) {
+          const z = activeZombies[i];
+          if (z.flashUntil > 0 && now >= z.flashUntil) {
+            z.flashUntil = 0;
+            (z.torso.material as THREE.MeshStandardMaterial).color.setHex(z.baseBodyHex);
+            (z.head.material as THREE.MeshStandardMaterial).color.setHex(z.baseHeadHex);
+          }
+
+          const dxPlayer = playerRig.position.x - z.group.position.x;
+          const dzPlayer = playerRig.position.z - z.group.position.z;
+          const distPlayer = Math.hypot(dxPlayer, dzPlayer);
+
+          const dxCore = -z.group.position.x;
+          const dzCore = -z.group.position.z;
+          const distCore = Math.hypot(dxCore, dzCore);
+
+          const attackCore =
+            p.hordeWave !== null &&
+            z.role === 'core' &&
+            now >= z.aggroUntil &&
+            distPlayer > 3.6;
+
+          const targetDx = attackCore ? dxCore : dxPlayer;
+          const targetDz = attackCore ? dzCore : dzPlayer;
+          const targetDist = attackCore ? distCore : distPlayer;
+          const stopDist = attackCore ? 2.15 : z.kind === 'boss' ? 1.9 : 1.55;
+
+          z.group.rotation.y = Math.atan2(targetDx, targetDz);
+
+          const moving = targetDist > stopDist;
+          if (moving) {
+            _zombieMoveDir.set(targetDx / Math.max(0.001, targetDist), 0, targetDz / Math.max(0.001, targetDist));
+            z.group.position.addScaledVector(_zombieMoveDir, z.speed * dt);
+            const r = Math.hypot(z.group.position.x, z.group.position.z);
+            if (r > 15.8) {
+              z.group.position.x *= 15.8 / r;
+              z.group.position.z *= 15.8 / r;
+            }
+          } else if (now >= z.nextAttackAt) {
+            z.nextAttackAt = now + 1150;
+            if (attackCore) {
+              _sparkOrigin.set(0, 1.4, 0);
+              spawnSparks(_sparkOrigin, 0xf97316, 6);
+              p.onCoreDamaged(z.dmg);
+            } else {
+              recoilOffset = 0.12;
+              p.onPlayerDamaged(z.dmg);
+            }
+          }
+
+          const swing = Math.sin(now * 0.008 + z.id) * 0.28;
+          z.armL.rotation.x = -1.15 + swing;
+          z.armR.rotation.x = -1.15 - swing;
+          z.legL.rotation.x = moving ? -swing * 1.15 : 0;
+          z.legR.rotation.x = moving ? swing * 1.15 : 0;
+          z.hpBar.lookAt(_camWorldPos);
+        }
+        emitHudNow(false);
+      }
+
+      // Rotate & auto-pickup glowing loot crates
+      for (let i = lootCrates.length - 1; i >= 0; i--) {
+        const crate = lootCrates[i];
+        crate.group.rotation.y += dt * 1.9;
+        crate.group.position.y = 0.45 + Math.sin(now * 0.005 + i) * 0.08;
+        const d = Math.hypot(
+          playerRig.position.x - crate.group.position.x,
+          playerRig.position.z - crate.group.position.z,
+        );
+        if (d < 2.4) {
+          playGatherSound();
+          p.onPickupCrate(crate.drop);
+          scene.remove(crate.group);
+          disposeObjectTree(crate.group);
+          lootCrates.splice(i, 1);
         }
       }
 
@@ -1419,6 +1645,10 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         nextPrompt = 'Press [E] to Open Trade Shop';
       } else if (!p.modalOpen && isNearManor()) {
         nextPrompt = `Press [M] or [E] to Upgrade Manor (Lv.${p.manorLv})`;
+      } else if (!p.modalOpen && isNearOp()) {
+        nextPrompt = 'Press [O] or [E] for Area Operation: Black Mire Signal';
+      } else if (!p.modalOpen && isNearCore()) {
+        nextPrompt = 'Press [G] or [E] for Infected Horde Defense · [V] Repair Core';
       } else if (!p.modalOpen && isNearBush() && bushGroup.visible) {
         nextPrompt = `Hemp Bush (${bushHP}%) — Press [F] or Left-Click to Harvest`;
       } else if (!p.modalOpen && isNearRock() && rockGroup.visible) {
@@ -1430,6 +1660,41 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       if (nextPrompt !== lastPrompt) {
         lastPrompt = nextPrompt;
         p.onPromptChange(nextPrompt || null);
+      }
+
+      camera.updateMatrixWorld();
+      const viewW = container.clientWidth;
+      const viewH = container.clientHeight;
+      for (let i = floatingDamages.length - 1; i >= 0; i--) {
+        const fd = floatingDamages[i];
+        fd.life -= dt;
+        if (fd.life <= 0) {
+          fd.el.remove();
+          floatingDamages.splice(i, 1);
+          continue;
+        }
+        fd.velY = Math.max(0.45, fd.velY - 1.6 * dt);
+        fd.worldPos.x += fd.velX * dt;
+        fd.worldPos.y += fd.velY * dt;
+        fd.worldPos.z += fd.velZ * dt;
+
+        _projVec.copy(fd.worldPos).project(camera);
+        if (_projVec.z > 1 || _projVec.z < -1) {
+          fd.el.style.opacity = '0';
+          continue;
+        }
+
+        const sx = (_projVec.x * 0.5 + 0.5) * viewW;
+        const sy = (-_projVec.y * 0.5 + 0.5) * viewH;
+        const progress = 1 - fd.life / fd.maxLife;
+        const popScale =
+          progress < 0.16
+            ? (fd.isHead ? 1.4 : fd.isCrit ? 1.28 : 1.15) -
+              (progress / 0.16) * (fd.isHead ? 0.32 : fd.isCrit ? 0.24 : 0.17)
+            : 1 - progress * 0.1;
+        const opacity = progress < 0.62 ? 1 : Math.max(0, 1 - (progress - 0.62) / 0.38);
+        fd.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${popScale.toFixed(3)})`;
+        fd.el.style.opacity = opacity.toFixed(2);
       }
 
       renderer.render(scene, camera);
@@ -1445,6 +1710,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
 
     return () => {
       disposed = true;
+      syncCombatStateRef.current = null;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
 
@@ -1471,6 +1737,14 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           }
         }
       });
+      while (floatingDamages.length > 0) {
+        const fd = floatingDamages.pop();
+        fd?.el.remove();
+      }
+      tracerGeo.dispose();
+      sparkGeo.dispose();
+      impactRingGeo.dispose();
+      textures.dispose();
       envTex.dispose();
       renderer.dispose();
       if (canvas.parentElement === container) {
@@ -1482,6 +1756,10 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
   return (
     <div className="relative w-full h-full">
       <div ref={mountRef} className="w-full h-full" />
+      <div
+        ref={dmgLayerRef}
+        className="pointer-events-none absolute inset-0 overflow-hidden z-10"
+      />
       {contextLost && (
         <div className="absolute inset-0 flex items-center justify-center bg-slate-950/90 text-slate-200 z-40">
           <p className="text-sm font-medium">3D graphics context paused — restoring island viewport...</p>

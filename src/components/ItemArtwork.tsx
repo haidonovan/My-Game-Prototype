@@ -1,6 +1,6 @@
 import React from 'react';
 import { EDITION_INFO } from '../data/gameData';
-import { RarityTier, ResourceItem, WeaponEdition } from '../types/game';
+import { GearItem, RarityTier, ResourceItem, WeaponEdition } from '../types/game';
 
 export function getRarityBorderClass(tierOrRarity: RarityTier | number): string {
   if (typeof tierOrRarity === 'string') {
@@ -929,6 +929,17 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
       </svg>
     );
   }
+  if (res.subCat === 'Drone & Jetpack Tech') {
+    return (
+      <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
+        <rect x="28" y="20" width="64" height="40" rx="6" fill="#0f172a" stroke={c} strokeWidth="2.2" />
+        <circle cx="60" cy="40" r="11" fill={c} fillOpacity="0.25" stroke={c} strokeWidth="2" />
+        <circle cx="60" cy="40" r="4" fill={c} />
+        <path d="M22,30 L28,30 M22,50 L28,50 M92,30 L98,30 M92,50 L98,50" stroke={c} strokeWidth="2.5" />
+      </svg>
+    );
+  }
+
   return (
     <svg viewBox="0 0 120 80" className={className} aria-hidden="true">
       <rect x="26" y="20" width="68" height="42" rx="6" fill="#1e293b" stroke={c} strokeWidth="2.5" />
@@ -937,3 +948,121 @@ export const ResourceArtwork: React.FC<{ res: ResourceItem; className?: string }
     </svg>
   );
 };
+
+export const GearArtwork: React.FC<{ gear: GearItem; className?: string }> = ({
+  gear,
+  className = 'w-full h-full',
+}) => {
+  const accent =
+    gear.droneColor ||
+    (gear.id.includes('crimson')
+      ? '#ef4444'
+      : gear.id.includes('blue') || gear.id.includes('aero')
+      ? '#38bdf8'
+      : gear.id.includes('horizon') || gear.id.includes('bio')
+      ? '#10b981'
+      : gear.id.includes('flame') || gear.id.includes('thruster')
+      ? '#f97316'
+      : gear.id.includes('void') || gear.id.includes('black_devil')
+      ? '#a855f7'
+      : gear.id.includes('sovereign')
+      ? '#facc15'
+      : '#94a3b8');
+
+  if (gear.slot === 'armor') {
+    const vestBody =
+      gear.id === 'crimson_armor'
+        ? '#7f1d1d'
+        : gear.id === 'blue_assault_armor'
+        ? '#1e3a8a'
+        : gear.id === 'horizon_armor'
+        ? '#065f46'
+        : gear.id === 'flame_shadow_armor'
+        ? '#7c2d12'
+        : gear.id === 'black_devil_armor'
+        ? '#0f172a'
+        : '#1e293b';
+    return (
+      <svg viewBox="0 0 140 90" className={className} aria-hidden="true">
+        {/* Tactical Vest Silhouette */}
+        <path
+          d="M42,14 L56,14 L62,22 L78,22 L84,14 L98,14 L110,28 L102,42 L98,76 L42,76 L38,42 L30,28 Z"
+          fill={vestBody}
+          stroke={accent}
+          strokeWidth="2.2"
+        />
+        {/* Chest Plates */}
+        <rect x="49" y="28" width="42" height="18" rx="3" fill="#0f172a" stroke={accent} strokeWidth="1.5" />
+        <rect x="53" y="50" width="15" height="18" rx="2" fill="#0f172a" stroke="#64748b" strokeWidth="1.2" />
+        <rect x="72" y="50" width="15" height="18" rx="2" fill="#0f172a" stroke="#64748b" strokeWidth="1.2" />
+        <circle cx="70" cy="37" r="4" fill={accent} />
+      </svg>
+    );
+  }
+
+  if (gear.slot === 'drone') {
+    return (
+      <svg viewBox="0 0 140 90" className={className} aria-hidden="true">
+        {/* Rotor arms */}
+        <line x1="28" y1="26" x2="112" y2="62" stroke="#64748b" strokeWidth="3.5" strokeLinecap="round" />
+        <line x1="112" y1="26" x2="28" y2="62" stroke="#64748b" strokeWidth="3.5" strokeLinecap="round" />
+        {/* Rotors */}
+        <ellipse cx="28" cy="24" rx="15" ry="4" fill={accent} fillOpacity="0.35" stroke={accent} strokeWidth="1.4" />
+        <ellipse cx="112" cy="24" rx="15" ry="4" fill={accent} fillOpacity="0.35" stroke={accent} strokeWidth="1.4" />
+        <ellipse cx="28" cy="64" rx="15" ry="4" fill={accent} fillOpacity="0.35" stroke={accent} strokeWidth="1.4" />
+        <ellipse cx="112" cy="64" rx="15" ry="4" fill={accent} fillOpacity="0.35" stroke={accent} strokeWidth="1.4" />
+        {/* Central Chassis */}
+        <polygon points="56,30 84,30 92,45 84,60 56,60 48,45" fill="#0f172a" stroke={accent} strokeWidth="2.2" />
+        <circle cx="70" cy="45" r="7" fill={accent} />
+        <circle cx="70" cy="45" r="3" fill="#ffffff" />
+      </svg>
+    );
+  }
+
+  if (gear.slot === 'pendant') {
+    return (
+      <svg viewBox="0 0 140 90" className={className} aria-hidden="true">
+        {/* Necklace Chain */}
+        <path d="M46,10 Q70,38 94,10" fill="none" stroke="#cbd5e1" strokeWidth="2.5" strokeDasharray="3 2" />
+        <circle cx="70" cy="27" r="3.5" fill="#e2e8f0" />
+        {/* Outer Medallion / Relic Frame */}
+        <polygon
+          points="70,29 90,46 82,74 58,74 50,46"
+          fill="#0f172a"
+          stroke={accent}
+          strokeWidth="2.5"
+        />
+        {/* Inner Gem / Fang */}
+        <polygon points="70,36 80,50 70,68 60,50" fill={accent} fillOpacity="0.85" stroke="#f8fafc" strokeWidth="1" />
+        <circle cx="67" cy="48" r="2.5" fill="#ffffff" opacity="0.7" />
+      </svg>
+    );
+  }
+
+  // Flying Bag / Jetpack
+  const hasWings = gear.hasJetpack;
+  return (
+    <svg viewBox="0 0 140 90" className={className} aria-hidden="true">
+      {hasWings && (
+        <>
+          <path d="M48,32 L14,18 L22,42 L48,46 Z" fill="#1e293b" stroke={accent} strokeWidth="1.8" />
+          <path d="M92,32 L126,18 L118,42 L92,46 Z" fill="#1e293b" stroke={accent} strokeWidth="1.8" />
+        </>
+      )}
+      {/* Backpack Main Shell */}
+      <rect x="46" y="18" width="48" height="48" rx="9" fill="#0f172a" stroke={accent} strokeWidth="2.3" />
+      <rect x="54" y="28" width="32" height="14" rx="3" fill="#1e293b" stroke="#64748b" strokeWidth="1.2" />
+      <circle cx="70" cy="52" r="5" fill={accent} />
+      {/* Thruster Nozzles & Exhaust */}
+      {hasWings && (
+        <>
+          <rect x="50" y="66" width="12" height="8" rx="2" fill="#334155" stroke={accent} strokeWidth="1.2" />
+          <rect x="78" y="66" width="12" height="8" rx="2" fill="#334155" stroke={accent} strokeWidth="1.2" />
+          <polygon points="51,74 56,86 61,74" fill={accent} />
+          <polygon points="79,74 84,86 89,74" fill={accent} />
+        </>
+      )}
+    </svg>
+  );
+};
+

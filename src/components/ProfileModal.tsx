@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Award, Crosshair, Hammer, Home, Pickaxe, Shield, Sparkles, X } from 'lucide-react';
+import { Award, Crosshair, Database, Hammer, Home, Pickaxe, Shield, Sparkles, Trash2, X } from 'lucide-react';
 import {
   getItemDisplayName,
   getManorRequirements,
   getSurvivorRankTitle,
 } from '../data/gameData';
 import { SurvivorProfile } from '../types/game';
+import { LocalTestSaveSlot } from '../utils/localDb';
 
 interface ProfileModalProps {
   profile: SurvivorProfile;
@@ -13,10 +14,15 @@ interface ProfileModalProps {
   gb: number;
   inventory: Record<string, number>;
   ownedGunsCount: number;
+  testSlots: LocalTestSaveSlot[];
   onRename: (name: string) => void;
   onUpgradeManor: () => void;
   onTrainMasteries: () => void;
   onBuyMissingManorMats: () => void;
+  onSaveTestSlot: (label: string) => void;
+  onLoadTestSlot: (slot: LocalTestSaveSlot) => void;
+  onDeleteTestSlot: (id: string) => void;
+  onGrantTestPack: () => void;
   onClose: () => void;
 }
 
@@ -34,13 +40,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   gb,
   inventory,
   ownedGunsCount,
+  testSlots,
   onRename,
   onUpgradeManor,
   onTrainMasteries,
   onBuyMissingManorMats,
+  onSaveTestSlot,
+  onLoadTestSlot,
+  onDeleteTestSlot,
+  onGrantTestPack,
   onClose,
 }) => {
   const [nameInput, setNameInput] = useState(profile.name);
+  const [slotLabel, setSlotLabel] = useState('');
 
   const reqs = getManorRequirements(profile.manorLv);
   const isMaxManor = profile.manorLv >= 30;
@@ -329,6 +341,91 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 {profile.totalDamageDealt.toLocaleString()}
               </div>
             </div>
+          </div>
+
+          {/* Local Test Database (IndexedDB + localStorage) */}
+          <div className="bg-slate-900 border border-sky-500/40 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-bold text-sky-300">
+                  <Database className="w-4 h-4 text-sky-400" />
+                  Local Player Database (Testing &amp; Save Slots)
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Auto-saved locally in IndexedDB. Save snapshots to test guns, Horde waves, and upgrades without losing progress.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onGrantTestPack}
+                className="px-3 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Grant Test Kit (+25k ND/GB, +500 Ammo, +10 Serums)
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <input
+                type="text"
+                value={slotLabel}
+                maxLength={32}
+                placeholder="Snapshot name (e.g. Horde Wave 10 Test)"
+                onChange={(e) => setSlotLabel(e.target.value)}
+                className="flex-1 min-w-[210px] bg-slate-950 border border-slate-800 focus:border-sky-400 rounded-md px-3 py-1.5 text-xs text-slate-100 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveTestSlot(slotLabel || `Save Lv.${profile.manorLv} · ${profile.name}`);
+                  setSlotLabel('');
+                }}
+                className="px-3.5 py-1.5 rounded-md text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Save Snapshot
+              </button>
+            </div>
+
+            {testSlots.length === 0 ? (
+              <div className="text-xs text-slate-400 bg-slate-950 border border-slate-800 rounded-lg p-3">
+                No manual test snapshots saved yet. Your active progress still auto-saves continuously.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {testSlots.map((slot) => (
+                  <div
+                    key={slot.id}
+                    className="bg-slate-950 border border-slate-800 rounded-lg p-3 flex items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-100 truncate">
+                        {slot.label}
+                      </div>
+                      <div className="text-[11px] font-mono-num text-slate-400 mt-0.5 truncate">
+                        Manor Lv.{slot.manorLv} · Wave {slot.bestHordeWave} · {slot.gunsCount} Guns ·{' '}
+                        {new Date(slot.savedAt).toLocaleTimeString()}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onLoadTestSlot(slot)}
+                        className="px-2.5 py-1 rounded text-[11px] font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950 whitespace-nowrap cursor-pointer"
+                      >
+                        Load
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteTestSlot(slot.id)}
+                        aria-label={`Delete ${slot.label}`}
+                        className="p-1.5 rounded bg-slate-800 hover:bg-red-900/70 text-slate-300 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Current Currencies Footer */}

@@ -3,20 +3,32 @@ import { Eye, Search, X } from 'lucide-react';
 import {
   EDITION_INFO,
   EDITION_ORDER,
+  GEAR_DB,
   GUNS_DB,
   PAINT_SWATCHES,
   RESOURCES_DB,
   SHOP_SUBCATEGORIES,
 } from '../data/gameData';
-import { GunItem, OwnedWeapon, ShopTab, WeaponEdition } from '../types/game';
-import { getRarityBorderClass, ResourceArtwork, WeaponArtwork } from './ItemArtwork';
+import {
+  EquippedLoadout,
+  GearItem,
+  GunItem,
+  OwnedWeapon,
+  ShopTab,
+  WeaponEdition,
+} from '../types/game';
+import { GearArtwork, getRarityBorderClass, ResourceArtwork, WeaponArtwork } from './ItemArtwork';
 
 interface ShopModalProps {
   nd: number;
   gb: number;
   inventory: Record<string, number>;
   ownedWeapons: OwnedWeapon[];
+  ownedGearIds: string[];
+  equippedLoadout: EquippedLoadout;
   onBuyGunOrSupply: (id: string, edition?: WeaponEdition, paintHex?: string) => void;
+  onBuyGear: (id: string) => void;
+  onEquipGear: (gear: GearItem) => void;
   onBuyResource: (id: string, qty: number) => void;
   onSellResource: (id: string, qty: number) => void;
   onAddSandboxFunds: () => void;
@@ -25,6 +37,7 @@ interface ShopModalProps {
 
 const SHOP_TABS: { key: ShopTab; label: string }[] = [
   { key: 'guns', label: 'Guns & Armory' },
+  { key: 'gear', label: 'Armor, Drones & Bags' },
   { key: 'upgrades', label: 'Upgrades & Mods' },
   { key: 'wood', label: 'Wood / Logging' },
   { key: 'mining', label: 'Mining / Ores' },
@@ -101,7 +114,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   gb,
   inventory,
   ownedWeapons,
+  ownedGearIds,
+  equippedLoadout,
   onBuyGunOrSupply,
+  onBuyGear,
+  onEquipGear,
   onBuyResource,
   onSellResource,
   onAddSandboxFunds,
@@ -135,6 +152,9 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   const getSubCategoryCount = (sub: string): number => {
     if (tab === 'guns') {
       return GUNS_DB.filter((g) => sub === 'All' || g.subType === sub).length;
+    }
+    if (tab === 'gear') {
+      return GEAR_DB.filter((g) => sub === 'All' || g.subType === sub).length;
     }
     if (tab === 'sell') {
       return inventoryKeys.filter((id) => {
@@ -265,7 +285,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search any gun, bow, melee, ore, wood, hemp, creature drop, food, or workable..."
+              placeholder="Search any gun, armor, drone, pendant, flying bag, ore, wood, hemp, or workable..."
               className="w-full bg-slate-900 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
             />
           </div>
@@ -461,7 +481,103 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 })
               ))}
 
+            {tab === 'gear' &&
+              GEAR_DB.filter(
+                (g) =>
+                  (activeSubTab === 'All' || g.subType === activeSubTab) &&
+                  (!q ||
+                    g.name.toLowerCase().includes(q) ||
+                    g.subType.toLowerCase().includes(q) ||
+                    g.desc.toLowerCase().includes(q)),
+              ).map((g) => {
+                const owned = ownedGearIds.includes(g.id);
+                const isEquipped =
+                  (g.slot === 'armor' && equippedLoadout.armorId === g.id) ||
+                  (g.slot === 'drone' && equippedLoadout.droneId === g.id) ||
+                  (g.slot === 'pendant' && equippedLoadout.pendantId === g.id) ||
+                  (g.slot === 'flying_bag' && equippedLoadout.bagId === g.id);
+
+                const statLines: string[] = [];
+                if (g.hpBonus) statLines.push(`+${g.hpBonus} Max HP`);
+                if (g.armorDef) statLines.push(`${g.armorDef}% Damage Red.`);
+                if (g.dmgBonusPct) statLines.push(`+${g.dmgBonusPct}% Weapon DMG`);
+                if (g.critBonus) statLines.push(`+${g.critBonus}% Crit`);
+                if (g.droneDps) statLines.push(`${g.droneDps} Drone Laser`);
+                if (g.droneHealPerTick) statLines.push(`+${g.droneHealPerTick} HP/4s Heal`);
+                if (g.speedMult && g.speedMult > 1)
+                  statLines.push(`+${Math.round((g.speedMult - 1) * 100)}% Move Speed`);
+                if (g.hasJetpack) statLines.push('Jetpack Flight [Space]');
+                if (g.backpackBonus) statLines.push(`+${g.backpackBonus}% Crate Loot`);
+
+                return (
+                  <div
+                    key={g.id}
+                    className={`bg-slate-900 border border-slate-800 border-t-[3px] ${getRarityBorderClass(
+                      g.rarity,
+                    )} rounded-lg p-3 flex flex-col justify-between gap-2.5`}
+                  >
+                    <div>
+                      <div className="h-24 rounded-md bg-slate-950 border border-slate-800 flex items-center justify-center p-2">
+                        <GearArtwork gear={g} />
+                      </div>
+                      <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-slate-400">
+                        <span className="truncate">{g.subType}</span>
+                        {isEquipped ? (
+                          <span className="text-amber-400 font-semibold shrink-0">Equipped</span>
+                        ) : owned ? (
+                          <span className="text-emerald-400 font-semibold shrink-0">Owned</span>
+                        ) : null}
+                      </div>
+                      <div className="text-sm font-bold text-slate-100 mt-0.5">{g.name}</div>
+                      <p className="text-xs text-slate-400 mt-1 leading-relaxed">{g.desc}</p>
+                      <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-mono-num">
+                        {statLines.map((st) => (
+                          <span
+                            key={st}
+                            className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-sky-300"
+                          >
+                            {st}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                      <span
+                        className={`text-xs font-bold font-mono-num ${
+                          g.currency === 'ND' ? 'text-emerald-400' : 'text-amber-400'
+                        }`}
+                      >
+                        {g.price.toLocaleString()} {g.currency}
+                      </span>
+                      {owned ? (
+                        <button
+                          type="button"
+                          onClick={() => onEquipGear(g)}
+                          className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                            isEquipped
+                              ? 'bg-emerald-700 text-white'
+                              : 'bg-sky-600 hover:bg-sky-500 text-white'
+                          }`}
+                        >
+                          {isEquipped ? 'Equipped' : 'Equip'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onBuyGear(g.id)}
+                          className="px-3 py-1.5 rounded-md text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          Buy &amp; Equip
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
             {tab !== 'guns' &&
+              tab !== 'gear' &&
               tab !== 'sell' &&
               RESOURCES_DB.filter((r) => {
                 const matchesSearch =

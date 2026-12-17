@@ -1,34 +1,64 @@
 import React from 'react';
-import { RotateCcw, X } from 'lucide-react';
-import { RESOURCES_DB } from '../data/gameData';
-import { OwnedWeapon } from '../types/game';
-import { getRarityBorderClass, ResourceArtwork, WeaponArtwork } from './ItemArtwork';
+import { RotateCcw, Shield, X } from 'lucide-react';
+import { GEAR_DB, RESOURCES_DB } from '../data/gameData';
+import { EquippedLoadout, GearItem, GearSlot, OwnedWeapon } from '../types/game';
+import { GearArtwork, getRarityBorderClass, ResourceArtwork, WeaponArtwork } from './ItemArtwork';
 
 interface BackpackModalProps {
   ownedWeapons: OwnedWeapon[];
   equippedIdx: number;
   inventory: Record<string, number>;
+  ownedGearIds: string[];
+  equippedLoadout: EquippedLoadout;
   onEquipWeapon: (idx: number) => void;
+  onEquipGear: (gear: GearItem) => void;
+  onUnequipGearSlot: (slot: GearSlot) => void;
   onResetSandbox: () => void;
   onClose: () => void;
 }
+
+const GEAR_SLOTS: { slot: GearSlot; label: string }[] = [
+  { slot: 'armor', label: 'Body Armor' },
+  { slot: 'drone', label: 'Tactical Drone' },
+  { slot: 'pendant', label: 'Pendant / Charm' },
+  { slot: 'flying_bag', label: 'Flying Bag / Jetpack' },
+];
 
 export const BackpackModal: React.FC<BackpackModalProps> = ({
   ownedWeapons,
   equippedIdx,
   inventory,
+  ownedGearIds,
+  equippedLoadout,
   onEquipWeapon,
+  onEquipGear,
+  onUnequipGearSlot,
   onResetSandbox,
   onClose,
 }) => {
   const resourceIds = Object.keys(inventory);
+  const ownedGear = ownedGearIds
+    .map((id) => GEAR_DB.find((g) => g.id === id))
+    .filter((g): g is GearItem => Boolean(g));
+
+  const getEquippedForSlot = (slot: GearSlot): GearItem | undefined => {
+    const id =
+      slot === 'armor'
+        ? equippedLoadout.armorId
+        : slot === 'drone'
+        ? equippedLoadout.droneId
+        : slot === 'pendant'
+        ? equippedLoadout.pendantId
+        : equippedLoadout.bagId;
+    return id ? GEAR_DB.find((g) => g.id === id) : undefined;
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
       <div className="w-full max-w-5xl h-[min(740px,90vh)] bg-slate-950 border border-slate-800 rounded-xl flex flex-col overflow-hidden shadow-2xl">
         <div className="px-5 py-3.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-3 flex-wrap">
           <h2 className="font-display text-lg font-bold text-amber-400 tracking-wide">
-            Survivor Backpack &amp; Owned Arsenal
+            Survivor Backpack &amp; Tactical Gear Loadout
           </h2>
           <div className="flex items-center gap-2">
             <button
@@ -50,86 +80,169 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 content-start">
-          {ownedWeapons.map((w, idx) => (
-            <div
-              key={`${w.id}-${idx}`}
-              className={`bg-slate-900 border border-slate-800 border-t-[3px] ${getRarityBorderClass(
-                w.rarity,
-              )} rounded-lg p-3 flex flex-col justify-between gap-2.5`}
-            >
-              <div>
-                <div className="h-24 rounded-md bg-slate-950 border border-slate-800 flex items-center justify-center p-2">
-                  <WeaponArtwork
-                    id={w.id}
-                    edition={w.edition}
-                    paintHex={w.paintHex}
-                    uid="bag"
-                  />
-                </div>
-                <div className="mt-2.5 flex items-center justify-between text-xs text-slate-400">
-                  <span>
-                    Slot {idx + 1} · {w.type}
-                  </span>
-                  {idx === equippedIdx && (
-                    <span className="text-amber-400 font-semibold">Equipped</span>
-                  )}
-                </div>
-                <div className="text-sm font-bold text-slate-100 mt-0.5">
-                  {w.name} {w.enhanceLv > 0 ? `+${w.enhanceLv}` : ''}
-                </div>
-                <p className="text-xs text-slate-400 mt-1 font-mono-num">
-                  Durability: {w.dur}%
-                  {w.mag || w.isMelee
-                    ? ` · ${w.mag ? `Mag: ${w.ammo}/${w.mag} · ` : ''}${'★'.repeat(w.stars || 1)}`
-                    : ''}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onEquipWeapon(idx);
-                  onClose();
-                }}
-                className="w-full px-3 py-1.5 rounded-md text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer"
-              >
-                Equip
-              </button>
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Active 4-Slot Gear Loadout */}
+          <div className="space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+              <Shield className="w-3.5 h-3.5" />
+              Equipped Support Gear (Armor · Drone · Pendant · Flying Bag)
             </div>
-          ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {GEAR_SLOTS.map(({ slot, label }) => {
+                const eq = getEquippedForSlot(slot);
+                return (
+                  <div
+                    key={slot}
+                    className={`bg-slate-900 border border-slate-800 rounded-lg p-3 flex items-center gap-3 ${
+                      eq ? `border-t-[3px] ${getRarityBorderClass(eq.rarity)}` : ''
+                    }`}
+                  >
+                    <div className="w-16 h-12 rounded bg-slate-950 border border-slate-800 flex items-center justify-center p-1 shrink-0">
+                      {eq ? (
+                        <GearArtwork gear={eq} />
+                      ) : (
+                        <span className="text-[10px] text-slate-600">Empty</span>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[10px] text-slate-400 uppercase">{label}</div>
+                      <div className="text-xs font-bold text-slate-100 truncate">
+                        {eq ? eq.name : 'None Equipped'}
+                      </div>
+                      {eq && (
+                        <button
+                          type="button"
+                          onClick={() => onUnequipGearSlot(slot)}
+                          className="mt-1 text-[11px] font-semibold text-rose-400 hover:text-rose-300 cursor-pointer"
+                        >
+                          Unequip
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
 
-          {resourceIds.map((id) => {
-            const res = RESOURCES_DB.find((r) => r.id === id);
-            if (!res) return null;
-            return (
+          {/* Owned Gear, Weapons & Resources Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 content-start">
+            {ownedGear.map((g) => {
+              const eq = getEquippedForSlot(g.slot)?.id === g.id;
+              return (
+                <div
+                  key={g.id}
+                  className={`bg-slate-900 border border-slate-800 border-t-[3px] ${getRarityBorderClass(
+                    g.rarity,
+                  )} rounded-lg p-3 flex flex-col justify-between gap-2.5`}
+                >
+                  <div>
+                    <div className="h-24 rounded-md bg-slate-950 border border-slate-800 flex items-center justify-center p-2">
+                      <GearArtwork gear={g} />
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between text-xs text-slate-400">
+                      <span className="truncate">{g.subType}</span>
+                      {eq && <span className="text-amber-400 font-semibold shrink-0">Equipped</span>}
+                    </div>
+                    <div className="text-sm font-bold text-slate-100 mt-0.5">{g.name}</div>
+                    <p className="text-xs text-slate-400 mt-1 line-clamp-2">{g.desc}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => (eq ? onUnequipGearSlot(g.slot) : onEquipGear(g))}
+                    className={`w-full px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
+                      eq
+                        ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                        : 'bg-sky-600 hover:bg-sky-500 text-white'
+                    }`}
+                  >
+                    {eq ? 'Unequip' : 'Equip Gear'}
+                  </button>
+                </div>
+              );
+            })}
+
+            {ownedWeapons.map((w, idx) => (
               <div
-                key={id}
+                key={`${w.id}-${idx}`}
                 className={`bg-slate-900 border border-slate-800 border-t-[3px] ${getRarityBorderClass(
-                  res.tier,
-                )} rounded-lg p-3 flex flex-col justify-between gap-2`}
+                  w.rarity,
+                )} rounded-lg p-3 flex flex-col justify-between gap-2.5`}
               >
                 <div>
                   <div className="h-24 rounded-md bg-slate-950 border border-slate-800 flex items-center justify-center p-2">
-                    <ResourceArtwork res={res} />
+                    <WeaponArtwork
+                      id={w.id}
+                      edition={w.edition}
+                      paintHex={w.paintHex}
+                      uid="bag"
+                    />
                   </div>
-                  <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-slate-400">
-                    <span className="truncate">
-                      {res.subCat} · T{res.tier}
+                  <div className="mt-2.5 flex items-center justify-between text-xs text-slate-400">
+                    <span>
+                      Slot {idx + 1} · {w.type}
                     </span>
-                    <span className="text-emerald-400 font-mono-num font-semibold shrink-0">
-                      x{inventory[id]}
-                    </span>
+                    {idx === equippedIdx && (
+                      <span className="text-amber-400 font-semibold">Equipped</span>
+                    )}
                   </div>
-                  <div className="text-sm font-bold text-slate-100 mt-0.5">{res.name}</div>
+                  <div className="text-sm font-bold text-slate-100 mt-0.5">
+                    {w.name} {w.enhanceLv > 0 ? `+${w.enhanceLv}` : ''}
+                  </div>
                   <p className="text-xs text-slate-400 mt-1 font-mono-num">
-                    Sell Value: {res.price} {res.currency}
+                    Durability: {w.dur}%
+                    {w.mag || w.isMelee
+                      ? ` · ${w.mag ? `Mag: ${w.ammo}/${w.mag} · ` : ''}${'★'.repeat(w.stars || 1)}`
+                      : ''}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onEquipWeapon(idx);
+                    onClose();
+                  }}
+                  className="w-full px-3 py-1.5 rounded-md text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer"
+                >
+                  Equip
+                </button>
               </div>
-            );
-          })}
+            ))}
+
+            {resourceIds.map((id) => {
+              const res = RESOURCES_DB.find((r) => r.id === id);
+              if (!res) return null;
+              return (
+                <div
+                  key={id}
+                  className={`bg-slate-900 border border-slate-800 border-t-[3px] ${getRarityBorderClass(
+                    res.tier,
+                  )} rounded-lg p-3 flex flex-col justify-between gap-2`}
+                >
+                  <div>
+                    <div className="h-24 rounded-md bg-slate-950 border border-slate-800 flex items-center justify-center p-2">
+                      <ResourceArtwork res={res} />
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-slate-400">
+                      <span className="truncate">
+                        {res.subCat} · T{res.tier}
+                      </span>
+                      <span className="text-emerald-400 font-mono-num font-semibold shrink-0">
+                        x{inventory[id]}
+                      </span>
+                    </div>
+                    <div className="text-sm font-bold text-slate-100 mt-0.5">{res.name}</div>
+                    <p className="text-xs text-slate-400 mt-1 font-mono-num">
+                      Sell Value: {res.price} {res.currency}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>
   );
 };
+
