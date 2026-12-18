@@ -4,33 +4,47 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import {
   EDITION_INFO,
   OPERATION_CHAPTER,
+  OPERATION_FALL_FOREST,
   ZOMBIE_STATS,
   generateHordeWave,
   getEffectiveWeaponStats,
   rollZombieCrateDrop,
 } from '../data/gameData';
 import {
+  FiringMode,
   HordeHudState,
   ModalType,
+  OperationDifficulty,
   OperationHudState,
   OwnedWeapon,
   ZombieKind,
 } from '../types/game';
+import { getWeaponFullStats } from '../data/weaponCatalogue';
 import { soundEngine } from '../utils/soundEngine';
 import { createProceduralTextures } from '../three/proceduralTextures';
-import { buildWeaponViewModel3D } from '../three/weaponModels';
+import { resolveWeaponViewModel } from '../three/weaponModelRegistry';
+import { buildFallForestEnvironment3D } from '../three/fallForestBuilder';
 import {
-  buildCabin3D,
+  BROKEN_BRIDGE_HALF_LEN,
+  BROKEN_BRIDGE_HALF_W,
+  BROKEN_BRIDGE_X,
+  BROKEN_BRIDGE_Z,
+  FALL_FOREST_PLAYABLE_RADIUS,
+  LANDMARKS,
+  NORTH_BRIDGE_HALF_LEN,
+  NORTH_BRIDGE_HALF_W,
+  NORTH_BRIDGE_X,
+  NORTH_BRIDGE_Z,
+  getWalkableHeight,
+  isInRiver,
+} from '../three/fallForestLayout';
+import {
   buildDrone3D,
-  buildForestCluster3D,
   buildGeneratorCore3D,
   buildHelipad3D,
   buildHempBush3D,
-  buildIslandEnvironment3D,
   buildLootCrate3D,
-  buildMeadowGrass3D,
   buildMiningRock3D,
-  buildPond3D,
   buildShop3D,
   buildTargetDummy3D,
   buildTree3D,
@@ -38,6 +52,18 @@ import {
   buildZombie3D,
   populateManorGroup3D,
 } from '../three/worldModels';
+import {
+  FALL_FOREST_GATHER_SPOTS,
+  FALL_FOREST_PATROL_SPOTS,
+  FALL_FOREST_WILDLIFE_SPOTS,
+  GATHER_NODE_DEFS,
+  GatherNodeKind,
+  OPERATION_DIFFICULTIES,
+  WILDLIFE_STATS,
+  WildlifeKind,
+  rollWildlifeDrop,
+} from '../data/fallForestData';
+import { buildWildlife3D } from '../three/wildlifeModels';
 
 interface IslandCanvasProps {
   equippedWeapon: OwnedWeapon;
@@ -45,6 +71,8 @@ interface IslandCanvasProps {
   modalOpen: boolean;
   reserveAmmo: number;
   operationStage: number | null;
+  operationChapterId: string;
+  operationDifficulty?: OperationDifficulty;
   operationsCleared: number;
   hordeWave: number | null;
   coreHpRatio: number;
@@ -75,6 +103,14 @@ interface IslandCanvasProps {
   onCloseModals: () => void;
   onReload: () => void;
   onSelectSlot: (idx: number) => void;
+  onFiringModeChange?: (mode: FiringMode) => void;
+  onReloadProgress?: (ratio: number | null) => void;
+  onAdsChange?: (ads: boolean) => void;
+  onGatherNode?: (kind: GatherNodeKind, depleted: boolean) => void;
+  onWildlifeKilled?: (kind: WildlifeKind) => void;
+  extractReady?: boolean;
+  onExtractOperation?: () => void;
+  onChestOpened?: (chestId: string) => void;
   onToast: (msg: string) => void;
   onPromptChange: (prompt: string | null) => void;
 }
@@ -114,6 +150,8 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
   modalOpen,
   reserveAmmo,
   operationStage,
+  operationChapterId,
+  operationDifficulty = 'normal',
   operationsCleared,
   hordeWave,
   coreHpRatio,
@@ -144,6 +182,14 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
   onCloseModals,
   onReload,
   onSelectSlot,
+  onFiringModeChange,
+  onReloadProgress,
+  onAdsChange,
+  onGatherNode,
+  onWildlifeKilled,
+  extractReady,
+  onExtractOperation,
+  onChestOpened,
   onToast,
   onPromptChange,
 }) => {
@@ -158,6 +204,8 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     modalOpen,
     reserveAmmo,
     operationStage,
+    operationChapterId,
+    operationDifficulty,
     operationsCleared,
     hordeWave,
     coreHpRatio,
@@ -188,6 +236,14 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     onCloseModals,
     onReload,
     onSelectSlot,
+    onFiringModeChange,
+    onReloadProgress,
+    onAdsChange,
+    onGatherNode,
+    onWildlifeKilled,
+    extractReady,
+    onExtractOperation,
+    onChestOpened,
     onToast,
     onPromptChange,
   });
@@ -197,6 +253,8 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     modalOpen,
     reserveAmmo,
     operationStage,
+    operationChapterId,
+    operationDifficulty,
     operationsCleared,
     hordeWave,
     coreHpRatio,
@@ -227,6 +285,14 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     onCloseModals,
     onReload,
     onSelectSlot,
+    onFiringModeChange,
+    onReloadProgress,
+    onAdsChange,
+    onGatherNode,
+    onWildlifeKilled,
+    extractReady,
+    onExtractOperation,
+    onChestOpened,
     onToast,
     onPromptChange,
   };
@@ -235,9 +301,11 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
   const manorRebuildRef = useRef<((lv: number) => void) | null>(null);
   const syncCombatStateRef = useRef<((opStage: number | null, hWave: number | null) => void) | null>(null);
   const clearInputsRef = useRef<(() => void) | null>(null);
+  const onWeaponSwitchedRef = useRef<((w: OwnedWeapon) => void) | null>(null);
 
   useEffect(() => {
     viewModelRebuildRef.current?.(equippedWeapon);
+    onWeaponSwitchedRef.current?.(equippedWeapon);
   }, [
     equippedWeapon.id,
     equippedWeapon.edition,
@@ -254,6 +322,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
 
   useEffect(() => {
     syncCombatStateRef.current?.(operationStage, hordeWave);
+    soundEngine.setMusicCombatMode(operationStage !== null || hordeWave !== null);
   }, [operationStage, hordeWave]);
 
   useEffect(() => {
@@ -275,8 +344,8 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
 
     const isSoftwareGl = detectSoftwareWebGL();
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x87ceeb);
-    scene.fog = new THREE.Fog(0x87ceeb, 34, 148);
+    scene.background = new THREE.Color(0xa6bcb6);
+    scene.fog = new THREE.Fog(0xa6bcb6, 30, 138);
 
     const camera = new THREE.PerspectiveCamera(
       75,
@@ -307,19 +376,19 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     scene.environment = envTex;
     pmremGenerator.dispose();
 
-    // Warm/cool studio outdoor rig
-    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.8);
+    // Warm/cool misty Fall Forest outdoor rig
+    const hemiLight = new THREE.HemisphereLight(0xe2ebe8, 0x4d5b34, 0.88);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.2);
-    dirLight.position.set(22, 34, 18);
+    const dirLight = new THREE.DirectionalLight(0xfff3d6, 1.22);
+    dirLight.position.set(26, 38, 20);
     dirLight.castShadow = !isSoftwareGl;
     dirLight.shadow.mapSize.width = 1024;
     dirLight.shadow.mapSize.height = 1024;
-    dirLight.shadow.camera.left = -22;
-    dirLight.shadow.camera.right = 22;
-    dirLight.shadow.camera.top = 22;
-    dirLight.shadow.camera.bottom = -22;
+    dirLight.shadow.camera.left = -38;
+    dirLight.shadow.camera.right = 38;
+    dirLight.shadow.camera.top = 38;
+    dirLight.shadow.camera.bottom = -38;
     dirLight.shadow.bias = -0.0005;
     dirLight.shadow.normalBias = 0.02;
     scene.add(dirLight);
@@ -327,9 +396,57 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
     const textures = createProceduralTextures(maxAnisotropy);
 
-    // Ocean, Island Terrain, Cobblestone Paths & Horizon Sea Stacks
-    const islandEnv = buildIslandEnvironment3D(textures);
-    scene.add(islandEnv);
+    // Unified LifeAfter Fall Forest Environment (Terrain, River, Roads, Bridges, Cabins, Cave, Watchtower, Flora & Chests)
+    const fallForest = buildFallForestEnvironment3D(textures, maxAnisotropy);
+    scene.add(fallForest.group);
+    const leafPosAttr = fallForest.leafPoints.geometry.attributes.position as THREE.BufferAttribute;
+
+    const getNearbyChest = (maxDist = 3.0) => {
+      for (let i = 0; i < fallForest.chests.length; i++) {
+        const c = fallForest.chests[i];
+        if (c.opened) continue;
+        const d = Math.hypot(playerRig.position.x - c.def.x, playerRig.position.z - c.def.z);
+        if (d < maxDist) return c;
+      }
+      return null;
+    };
+
+    const openChest = (chest: (typeof fallForest.chests)[number]) => {
+      if (chest.opened) return;
+      chest.opened = true;
+      chest.lid.rotation.x = -1.1;
+      chest.lid.position.y = 0.68;
+      chest.lid.position.z = -0.22;
+      chest.beacon.visible = false;
+      chest.marker.visible = false;
+      soundEngine.playCoin();
+      propsRef.current.onPickupCrate(chest.def.drop);
+      propsRef.current.onChestOpened?.(chest.def.id);
+      propsRef.current.onToast(`Found ${chest.def.chestTitle} — ${chest.def.landmarkName}!`);
+    };
+
+    const getNearbyLandmarkLabel = () => {
+      const px = playerRig.position.x;
+      const pz = playerRig.position.z;
+      const list = [
+        LANDMARKS.hiddenCave,
+        LANDMARKS.brokenBridge,
+        LANDMARKS.northBridge,
+        LANDMARKS.loggerCamp,
+        LANDMARKS.riverCabin,
+        LANDMARKS.overlookCabin,
+        LANDMARKS.watchtower,
+        LANDMARKS.southGrotto,
+        LANDMARKS.caravanTent,
+      ];
+      for (let i = 0; i < list.length; i++) {
+        const lm = list[i];
+        if (Math.hypot(px - lm.x, pz - lm.z) < lm.radius + 1.8) {
+          return lm.label;
+        }
+      }
+      return '';
+    };
 
     // 1) THE ONE PINE TREE
     const treeGroup = buildTree3D(textures);
@@ -396,6 +513,243 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     opGroup.rotation.y = -0.68;
     scene.add(opGroup);
 
+    // 8A) HELIPAD EXTRACTION BEACON (Active during Fall Forest Operation Extraction phase)
+    const extractBeaconGroup = new THREE.Group();
+    extractBeaconGroup.position.set(7.6, 0.35, 6.4);
+    const extractPillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.4, 1.9, 12, 16, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x34d399,
+        transparent: true,
+        opacity: 0.26,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    extractPillar.position.y = 6.0;
+    const extractRing = new THREE.Mesh(
+      new THREE.TorusGeometry(2.2, 0.1, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0x10b981 }),
+    );
+    extractRing.rotation.x = Math.PI / 2;
+    extractRing.position.y = 0.08;
+    extractBeaconGroup.add(extractPillar, extractRing);
+    extractBeaconGroup.visible = false;
+    scene.add(extractBeaconGroup);
+
+    // 8C) FALL FOREST INTERACTIVE GATHERABLE NODES (Trees, Ore Veins, Hemp, Berries, Mushrooms)
+    interface ForestNodeEntity {
+      id: string;
+      kind: GatherNodeKind;
+      group: THREE.Group;
+      hp: number;
+      maxHp: number;
+      respawnAt: number;
+    }
+    const forestNodes: ForestNodeEntity[] = [];
+    const buildSmallForageGroup = (kind: GatherNodeKind): THREE.Group => {
+      const g = new THREE.Group();
+      if (kind === 'berry_bush') {
+        const bush = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.62, 1),
+          new THREE.MeshStandardMaterial({ color: 0x2f5e32, roughness: 0.92 }),
+        );
+        bush.position.y = 0.45;
+        bush.castShadow = true;
+        g.add(bush);
+        const berryMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.4 });
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2;
+          const b = new THREE.Mesh(new THREE.SphereGeometry(0.085, 6, 6), berryMat);
+          b.position.set(Math.cos(ang) * 0.48, 0.56 + (i % 2) * 0.14, Math.sin(ang) * 0.48);
+          g.add(b);
+        }
+      } else {
+        const stemMat = new THREE.MeshStandardMaterial({ color: 0xe7dfd1, roughness: 0.85 });
+        const capMat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.7 });
+        [
+          [0, 0, 1.0],
+          [0.34, 0.2, 0.72],
+          [-0.28, 0.26, 0.8],
+        ].forEach(([mx, mz, ms]) => {
+          const stem = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.07 * ms, 0.1 * ms, 0.36 * ms, 7),
+            stemMat,
+          );
+          stem.position.set(mx, 0.18 * ms, mz);
+          const cap = new THREE.Mesh(
+            new THREE.ConeGeometry(0.28 * ms, 0.24 * ms, 9),
+            capMat,
+          );
+          cap.position.set(mx, 0.42 * ms, mz);
+          g.add(stem, cap);
+        });
+      }
+      return g;
+    };
+
+    FALL_FOREST_GATHER_SPOTS.forEach((spot) => {
+      const def = GATHER_NODE_DEFS[spot.kind];
+      let grp: THREE.Group;
+      if (spot.kind === 'cypress_tree' || spot.kind === 'birch_tree') {
+        grp = buildTree3D(textures);
+      } else if (spot.kind === 'iron_vein' || spot.kind === 'tin_vein') {
+        grp = buildMiningRock3D(textures);
+      } else if (spot.kind === 'wild_hemp') {
+        grp = buildHempBush3D(textures);
+      } else {
+        grp = buildSmallForageGroup(spot.kind);
+      }
+      const s = spot.scale ?? 1;
+      grp.scale.setScalar(s);
+      grp.position.set(spot.x, getWalkableHeight(spot.x, spot.z), spot.z);
+      scene.add(grp);
+      forestNodes.push({
+        id: spot.id,
+        kind: spot.kind,
+        group: grp,
+        hp: def.maxHp,
+        maxHp: def.maxHp,
+        respawnAt: 0,
+      });
+    });
+
+    // 8D) FALL FOREST WILDLIFE & AMBIENT INFECTED PATROLS
+    interface WildlifeEntity {
+      id: number;
+      spotId: string;
+      kind: WildlifeKind;
+      name: string;
+      group: THREE.Group;
+      body: THREE.Mesh;
+      head: THREE.Mesh;
+      legs: THREE.Mesh[];
+      hpBar: THREE.Group;
+      hpFill: THREE.Mesh;
+      hp: number;
+      maxHp: number;
+      homeX: number;
+      homeZ: number;
+      wanderAngle: number;
+      wanderTimer: number;
+      nextAttackAt: number;
+      flashUntil: number;
+      baseBodyHex: number;
+      baseHeadHex: number;
+      respawnAt: number;
+      alive: boolean;
+      provoked: boolean;
+    }
+    interface AmbientPatrolEntity {
+      id: number;
+      spotId: string;
+      kind: ZombieKind;
+      group: THREE.Group;
+      torso: THREE.Mesh;
+      head: THREE.Mesh;
+      armL: THREE.Mesh;
+      armR: THREE.Mesh;
+      legL: THREE.Mesh;
+      legR: THREE.Mesh;
+      hpBar: THREE.Group;
+      hpFill: THREE.Mesh;
+      hp: number;
+      maxHp: number;
+      speed: number;
+      dmg: number;
+      homeX: number;
+      homeZ: number;
+      wanderAngle: number;
+      wanderTimer: number;
+      nextAttackAt: number;
+      flashUntil: number;
+      baseBodyHex: number;
+      baseHeadHex: number;
+      respawnAt: number;
+      alive: boolean;
+    }
+    let nextWildlifeId = 1;
+    const wildlifeEntities: WildlifeEntity[] = [];
+    const wildlifeHitMeshes: THREE.Object3D[] = [];
+    const ambientPatrols: AmbientPatrolEntity[] = [];
+    const patrolHitMeshes: THREE.Object3D[] = [];
+
+    FALL_FOREST_WILDLIFE_SPOTS.forEach((spot) => {
+      const def = WILDLIFE_STATS[spot.kind];
+      const wid = nextWildlifeId++;
+      const rig = buildWildlife3D(wid, spot.kind, textures);
+      rig.group.position.set(spot.x, getWalkableHeight(spot.x, spot.z), spot.z);
+      scene.add(rig.group);
+      wildlifeHitMeshes.push(rig.body, rig.head);
+      wildlifeEntities.push({
+        id: wid,
+        spotId: spot.id,
+        kind: spot.kind,
+        name: def.name,
+        group: rig.group,
+        body: rig.body,
+        head: rig.head,
+        legs: rig.legs,
+        hpBar: rig.hpBar,
+        hpFill: rig.hpFill,
+        hp: def.hp,
+        maxHp: def.hp,
+        homeX: spot.x,
+        homeZ: spot.z,
+        wanderAngle: Math.random() * Math.PI * 2,
+        wanderTimer: 2 + Math.random() * 3,
+        nextAttackAt: 0,
+        flashUntil: 0,
+        baseBodyHex: rig.baseBodyHex,
+        baseHeadHex: rig.baseHeadHex,
+        respawnAt: 0,
+        alive: true,
+        provoked: false,
+      });
+    });
+
+    let nextPatrolId = 5000;
+    FALL_FOREST_PATROL_SPOTS.forEach((spot) => {
+      const st = ZOMBIE_STATS[spot.kind];
+      const pid = nextPatrolId++;
+      const zRig = buildZombie3D(pid, spot.kind, st.scale, st.bodyHex, st.eyeHex, textures);
+      zRig.torso.userData.patrolId = pid;
+      zRig.head.userData.patrolId = pid;
+      delete zRig.torso.userData.zombieId;
+      delete zRig.head.userData.zombieId;
+      zRig.group.position.set(spot.x, getWalkableHeight(spot.x, spot.z), spot.z);
+      scene.add(zRig.group);
+      patrolHitMeshes.push(zRig.torso, zRig.head);
+      ambientPatrols.push({
+        id: pid,
+        spotId: spot.id,
+        kind: spot.kind,
+        group: zRig.group,
+        torso: zRig.torso,
+        head: zRig.head,
+        armL: zRig.armL,
+        armR: zRig.armR,
+        legL: zRig.legL,
+        legR: zRig.legR,
+        hpBar: zRig.hpBar,
+        hpFill: zRig.hpFill,
+        hp: st.hp,
+        maxHp: st.hp,
+        speed: st.speed,
+        dmg: st.dmg,
+        homeX: spot.x,
+        homeZ: spot.z,
+        wanderAngle: Math.random() * Math.PI * 2,
+        wanderTimer: 2 + Math.random() * 3,
+        nextAttackAt: 0,
+        flashUntil: 0,
+        baseBodyHex: st.bodyHex,
+        baseHeadHex: zRig.baseHeadHex,
+        respawnAt: 0,
+        alive: true,
+      });
+    });
+
     // 8B) CENTRAL OUTPOST GENERATOR CORE (Horde Defense Objective)
     const {
       group: coreGroup,
@@ -407,27 +761,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     coreGroup.position.set(0, 0.2, 0);
     scene.add(coreGroup);
 
-    // LUSH ENVIRONMENT DETAILS (Pond, Cabins, Forest Clusters, Grass Meadows)
-    const pondGroup = buildPond3D(textures);
-    pondGroup.position.set(-11.5, 0.2, -6.5);
-    scene.add(pondGroup);
-
-    const cabinGroup = buildCabin3D(textures);
-    cabinGroup.position.set(11.0, 0.2, 3.5);
-    cabinGroup.rotation.y = -0.8;
-    scene.add(cabinGroup);
-
-    const forest1 = buildForestCluster3D(textures);
-    forest1.position.set(-12.5, 0.2, 5.0);
-    scene.add(forest1);
-
-    const forest2 = buildForestCluster3D(textures);
-    forest2.position.set(12.0, 0.2, -7.5);
-    scene.add(forest2);
-
-    const grassGroup = buildMeadowGrass3D();
-    grassGroup.position.set(3.5, 0.2, 4.5);
-    scene.add(grassGroup);
+    // Outpost surrounding details are now unified inside buildFallForestEnvironment3D
 
     // 9) STORY OPERATION & INFECTED HORDE ZOMBIES + LOOT CRATES
     interface ZombieEntity {
@@ -559,7 +893,9 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       const id = nextZombieId++;
       const s = stats.scale;
       const zRig = buildZombie3D(id, kind, s, stats.bodyHex, stats.eyeHex, textures);
-      zRig.group.position.set(Math.cos(angle) * radius, 0.2, Math.sin(angle) * radius);
+      const zx = Math.cos(angle) * radius;
+      const zz = Math.sin(angle) * radius;
+      zRig.group.position.set(zx, getWalkableHeight(zx, zz), zz);
 
       scene.add(zRig.group);
       zombieHitMeshes.push(zRig.torso, zRig.head);
@@ -610,9 +946,11 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       stageClearedSent = false;
 
       if (opStage !== null) {
-        const stageDef = OPERATION_CHAPTER.stages.find((st) => st.stage === opStage);
+        const activeCh = propsRef.current.operationChapterId === 'fall_forest_adventure' ? OPERATION_FALL_FOREST : OPERATION_CHAPTER;
+        const stageDef = activeCh.stages.find((st) => st.stage === opStage);
         if (stageDef) {
-          const hpScale = 1 + Math.min(3, propsRef.current.operationsCleared) * 0.12;
+          const diff = OPERATION_DIFFICULTIES[propsRef.current.operationDifficulty || 'normal'];
+          const hpScale = (1 + Math.min(3, propsRef.current.operationsCleared) * 0.12) * diff.hpMult;
           const spawnList: ZombieKind[] = [];
           stageDef.enemies.forEach((entry) => {
             for (let i = 0; i < entry.count; i++) spawnList.push(entry.kind);
@@ -621,7 +959,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           spawnList.forEach((kind, idx) => {
             const angle = (idx / Math.max(1, spawnList.length)) * Math.PI * 2 + Math.random() * 0.35;
             const radius = 11.8 + Math.random() * 3.0;
-            spawnZombie(kind, angle, radius, hpScale, 1, 1, 'player');
+            spawnZombie(kind, angle, radius, hpScale, diff.speedMult, diff.dmgMult, 'player');
           });
         }
       } else if (hWave !== null) {
@@ -675,14 +1013,25 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         viewGroup.remove(old);
         disposeObjectTree(old);
       }
-      const isPistol =
-        w.type === 'Pistol' || w.id === 'shadowfly' || w.id === 'crimson_dualies';
-      muzzleFlash.position.set(
-        0,
-        0.032,
-        w.type === 'Sniper' ? -0.88 : isPistol ? -0.32 : -0.68,
+      const { group: modelGroup, entry } = resolveWeaponViewModel(
+        w,
+        textures,
+        (glbGroup, glbEntry) => {
+          if (disposed || propsRef.current.equippedWeapon.id !== glbEntry.id) {
+            disposeObjectTree(glbGroup);
+            return;
+          }
+          while (viewGroup.children.length > 1) {
+            const old = viewGroup.children[1];
+            viewGroup.remove(old);
+            disposeObjectTree(old);
+          }
+          muzzleFlash.position.set(...glbEntry.muzzleOffset);
+          viewGroup.add(glbGroup);
+        },
       );
-      viewGroup.add(buildWeaponViewModel3D(w, textures));
+      muzzleFlash.position.set(...entry.muzzleOffset);
+      viewGroup.add(modelGroup);
     };
     viewModelRebuildRef.current = rebuildViewModel;
     rebuildViewModel(propsRef.current.equippedWeapon);
@@ -879,14 +1228,83 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     let rightDragging = false;
     let leftMouseDown = false;
     let recoilOffset = 0;
+    let recoilPitch = 0;
+    let recoilYaw = 0;
     let reloadAnimTime = 0;
+    let reloadDuration = 0.85;
+    let isReloading = false;
+    let lastReloadPct = -1;
+    let switchAnimTime = 0;
+    let lastWeaponId = propsRef.current.equippedWeapon.id;
+    let adsActive = false;
+    let adsToggle = false;
+    let currentAdsReported = false;
+    let rightMouseDown = false;
+    let burstRemaining = 0;
+    let nextBurstAt = 0;
+    let activeFiringMode: FiringMode =
+      propsRef.current.equippedWeapon.firingMode ||
+      getWeaponFullStats(propsRef.current.equippedWeapon).defaultMode;
     let lastShot = 0;
     let lastPrompt = '';
+
+    const cancelReload = () => {
+      if (isReloading) {
+        isReloading = false;
+        reloadAnimTime = 0;
+        if (lastReloadPct !== -1) {
+          lastReloadPct = -1;
+          propsRef.current.onReloadProgress?.(null);
+        }
+      }
+    };
+
+    const startReload = () => {
+      const p = propsRef.current;
+      const w = p.equippedWeapon;
+      if (!w.mag || isReloading) return;
+      const fullStats = getWeaponFullStats(w);
+      const effMag = getEffectiveWeaponStats(w, p.manorLv).effectiveMag;
+      if (w.ammo >= effMag) {
+        p.onToast(`${w.name} magazine is full`);
+        return;
+      }
+      if (p.reserveAmmo <= 0) {
+        soundEngine.playDryFire();
+        p.onToast('No reserve ammo — buy or craft an Ammo Box');
+        return;
+      }
+      reloadDuration = Math.max(0.55, fullStats.reloadTime || 1.6);
+      reloadAnimTime = reloadDuration;
+      isReloading = true;
+      adsToggle = false;
+      burstRemaining = 0;
+      soundEngine.playReload();
+      p.onReloadProgress?.(0);
+    };
+
+    onWeaponSwitchedRef.current = (w: OwnedWeapon) => {
+      if (w.id === lastWeaponId) return;
+      lastWeaponId = w.id;
+      cancelReload();
+      burstRemaining = 0;
+      adsToggle = false;
+      switchAnimTime = 0.28;
+      const fullStats = getWeaponFullStats(w);
+      activeFiringMode = w.firingMode && fullStats.firingModes.includes(w.firingMode)
+        ? w.firingMode
+        : fullStats.defaultMode;
+      propsRef.current.onFiringModeChange?.(activeFiringMode);
+      soundEngine.playWeaponSwitch();
+    };
+    propsRef.current.onFiringModeChange?.(activeFiringMode);
 
     const clearInputs = () => {
       keys = {};
       rightDragging = false;
+      rightMouseDown = false;
       leftMouseDown = false;
+      burstRemaining = 0;
     };
     clearInputsRef.current = clearInputs;
 
@@ -900,6 +1318,116 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     const isNearTree = () => distTo(treeGroup) < 4.5;
     const isNearRock = () => distTo(rockGroup) < 4.5;
     const isNearBush = () => distTo(bushGroup) < 4.0;
+    let nextFishAt = 0;
+    const isOnAnyBridge = (px: number, pz: number) =>
+      (Math.abs(px - NORTH_BRIDGE_X) <= NORTH_BRIDGE_HALF_W + 0.5 &&
+        Math.abs(pz - NORTH_BRIDGE_Z) <= NORTH_BRIDGE_HALF_LEN + 0.5) ||
+      (Math.abs(px - BROKEN_BRIDGE_X) <= BROKEN_BRIDGE_HALF_W + 0.5 &&
+        Math.abs(pz - BROKEN_BRIDGE_Z) <= BROKEN_BRIDGE_HALF_LEN + 0.5);
+    const isNearRiverBank = () => {
+      const px = playerRig.position.x;
+      const pz = playerRig.position.z;
+      return isInRiver(px, pz, 2.2) && !isOnAnyBridge(px, pz);
+    };
+    const tryFishRiver = () => {
+      const nowMs = performance.now();
+      if (nowMs < nextFishAt) {
+        const waitSec = ((nextFishAt - nowMs) / 1000).toFixed(1);
+        propsRef.current.onToast(`Line resetting... wait ${waitSec}s`);
+        return;
+      }
+      nextFishAt = nowMs + GATHER_NODE_DEFS.fish_spot.respawnMs;
+      recoilOffset = 0.2;
+      soundEngine.playTool('harvest');
+      _sparkOrigin.set(playerRig.position.x, 0.25, playerRig.position.z);
+      spawnSparks(_sparkOrigin, 0x38bdf8, 8);
+      propsRef.current.onGatherNode?.('fish_spot', true);
+    };
+
+    const getNearestForestNode = (toolFilter?: 'axe' | 'pickaxe' | 'hand', maxDist = 4.6) => {
+      let best: ForestNodeEntity | null = null;
+      let bestD = maxDist;
+      for (let i = 0; i < forestNodes.length; i++) {
+        const fn = forestNodes[i];
+        if (!fn.group.visible) continue;
+        const def = GATHER_NODE_DEFS[fn.kind];
+        if (toolFilter && def.tool !== toolFilter) continue;
+        const d = distTo(fn.group);
+        if (d < bestD) {
+          bestD = d;
+          best = fn;
+        }
+      }
+      return best;
+    };
+
+    const gatherForestNode = (node: ForestNodeEntity) => {
+      if (!node.group.visible) return;
+      const def = GATHER_NODE_DEFS[node.kind];
+      recoilOffset = 0.24;
+      soundEngine.playTool(def.tool === 'pickaxe' ? 'pick' : def.tool === 'axe' ? 'axe' : 'harvest');
+      node.hp -= def.hitDmg;
+      const depleted = node.hp <= 0;
+      _sparkOrigin.copy(node.group.position);
+      _sparkOrigin.y += def.tool === 'hand' ? 0.8 : 1.35;
+      spawnSparks(_sparkOrigin, def.tool === 'pickaxe' ? 0x38bdf8 : def.tool === 'axe' ? 0xb45309 : 0x4ade80, 7);
+      if (depleted) {
+        node.group.visible = false;
+        node.respawnAt = performance.now() + def.respawnMs;
+      }
+      if (propsRef.current.onGatherNode) {
+        propsRef.current.onGatherNode(node.kind, depleted);
+      } else if (def.tool === 'axe') {
+        propsRef.current.onChopTree(depleted);
+      } else if (def.tool === 'pickaxe') {
+        propsRef.current.onMineRock(depleted);
+      } else {
+        propsRef.current.onHarvestBush(depleted);
+      }
+    };
+
+    const applyWildlifeDamage = (wid: number, dmg: number, hitPoint: THREE.Vector3, isHead: boolean) => {
+      const wEnt = wildlifeEntities.find((e) => e.id === wid && e.alive);
+      if (!wEnt) return 0;
+      wEnt.hp -= dmg;
+      wEnt.provoked = true;
+      wEnt.flashUntil = performance.now() + 110;
+      (wEnt.body.material as THREE.MeshStandardMaterial).color.setHex(0xffffff);
+      (wEnt.head.material as THREE.MeshStandardMaterial).color.setHex(0xfef08a);
+      wEnt.hpFill.scale.x = Math.max(0.001, wEnt.hp / wEnt.maxHp);
+      spawnSparks(hitPoint, isHead ? 0xfacc15 : 0xef4444, isHead ? 9 : 6);
+      if (wEnt.hp <= 0) {
+        wEnt.alive = false;
+        wEnt.group.visible = false;
+        wEnt.respawnAt = performance.now() + 45000;
+        const drop = rollWildlifeDrop(wEnt.kind);
+        const cg = buildLootCrate3D(wEnt.kind === 'bear' ? 'armored' : 'walker', textures);
+        cg.position.set(wEnt.group.position.x, getWalkableHeight(wEnt.group.position.x, wEnt.group.position.z) + 0.42, wEnt.group.position.z);
+        scene.add(cg);
+        lootCrates.push({ group: cg, drop });
+        propsRef.current.onWildlifeKilled?.(wEnt.kind);
+      }
+      return dmg;
+    };
+
+    const applyPatrolDamage = (pid: number, dmg: number, hitPoint: THREE.Vector3, isHead: boolean) => {
+      const z = ambientPatrols.find((e) => e.id === pid && e.alive);
+      if (!z) return 0;
+      z.hp -= dmg;
+      z.flashUntil = performance.now() + 110;
+      (z.torso.material as THREE.MeshStandardMaterial).color.setHex(0xffffff);
+      (z.head.material as THREE.MeshStandardMaterial).color.setHex(0xfef08a);
+      z.hpFill.scale.x = Math.max(0.001, z.hp / z.maxHp);
+      spawnSparks(hitPoint, isHead ? 0xfacc15 : 0xef4444, isHead ? 9 : 6);
+      if (z.hp <= 0) {
+        z.alive = false;
+        z.group.visible = false;
+        z.respawnAt = performance.now() + 40000;
+        spawnLootCrate(z.group.position, z.kind);
+        propsRef.current.onZombieKilled(z.kind);
+      }
+      return dmg;
+    };
 
     const harvestBush = () => {
       if (!bushGroup.visible) return;
@@ -1027,16 +1555,28 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         harvestBush();
         return;
       }
+      if (w.id === 'axe' || w.id === 'pickaxe') {
+        const nearHand = getNearestForestNode('hand', 3.4);
+        if (nearHand && !getNearestForestNode(w.id === 'axe' ? 'axe' : 'pickaxe', 4.6)) {
+          gatherForestNode(nearHand);
+          return;
+        }
+      }
 
       if (w.id === 'axe') {
+        const ffTree = getNearestForestNode('axe', 4.8);
+        if (ffTree) {
+          gatherForestNode(ffTree);
+          return;
+        }
         recoilOffset = 0.26;
         if (!treeGroup.visible) {
           p.onToast('Tree is regrowing...');
           return;
         }
         if (!isNearTree()) {
-          if (isNearRock()) p.onToast('Equip Stone Pickaxe [2] to mine the Rock!');
-          else p.onToast('Walk closer to the Tree to chop it!');
+          if (isNearRock() || getNearestForestNode('pickaxe', 4.6)) p.onToast('Equip Stone Pickaxe [2] to mine the Rock!');
+          else p.onToast('Walk closer to a Pine or Birch Tree to chop it!');
           return;
         }
         soundEngine.playTool('axe');
@@ -1050,14 +1590,19 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         }
         p.onChopTree(felled);
       } else if (w.id === 'pickaxe') {
+        const ffOre = getNearestForestNode('pickaxe', 4.8);
+        if (ffOre) {
+          gatherForestNode(ffOre);
+          return;
+        }
         recoilOffset = 0.26;
         if (!rockGroup.visible) {
           p.onToast('Mining Rock is respawning...');
           return;
         }
         if (!isNearRock()) {
-          if (isNearTree()) p.onToast('Equip Stone Axe [1] to chop the Tree!');
-          else p.onToast('Walk closer to the Mining Rock to mine ores!');
+          if (isNearTree() || getNearestForestNode('axe', 4.6)) p.onToast('Equip Stone Axe [1] to chop the Tree!');
+          else p.onToast('Walk closer to an Iron or Tin Vein to mine ores!');
           return;
         }
         soundEngine.playTool('pick');
@@ -1081,24 +1626,33 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         camera.getWorldQuaternion(_worldQuat);
         _baseDir.set(0, 0, -1).applyQuaternion(_worldQuat);
         _raycaster.set(_rayOrigin, _baseDir);
-        _raycaster.far = 4.4;
-        const hits = _raycaster.intersectObjects([...targetHitMeshes, ...zombieHitMeshes], false);
+        _raycaster.far = eff.effectiveRange || getWeaponFullStats(w).range || 4.4;
+        const hitPool = [...targetHitMeshes, ...zombieHitMeshes, ...wildlifeHitMeshes, ...patrolHitMeshes];
+        const hits = _raycaster.intersectObjects(hitPool, false);
         if (hits.length > 0) {
           const hit = hits[0];
-          const isHead = hit.object.userData.targetZone === 'head';
+          const isHead = hit.object.userData.targetZone === 'head' || Boolean(hit.object.userData.isHead);
           const totalCrit = Math.min(95, eff.critChance + p.gearCritBonus);
           const isCrit = isHead || Math.random() * 100 < totalCrit;
           const dmg = Math.round(
             eff.perPelletDmg * p.gearDmgMult * (isHead ? 1.7 : isCrit ? 1.45 : 1),
           );
           const zombieId = hit.object.userData.zombieId as number | undefined;
+          const wid = hit.object.userData.wildlifeId as number | undefined;
+          const pid = hit.object.userData.patrolId as number | undefined;
           if (zombieId) {
             const dealt = applyZombieDamage(zombieId, dmg, hit.point, isHead, eff.tracerHex, false);
-            if (dealt > 0) {
-              spawnFloatingDamage(hit.point, dmg, isCrit, isHead);
-            }
+            if (dealt > 0) spawnFloatingDamage(hit.point, dmg, isCrit, isHead);
             p.onHitZombie(dealt, isCrit, isHead);
             cleanupDeadZombies();
+          } else if (wid) {
+            const dealt = applyWildlifeDamage(wid, dmg, hit.point, isHead);
+            if (dealt > 0) spawnFloatingDamage(hit.point, dmg, isCrit, isHead);
+            p.onHitZombie(dealt, isCrit, isHead);
+          } else if (pid) {
+            const dealt = applyPatrolDamage(pid, dmg, hit.point, isHead);
+            if (dealt > 0) spawnFloatingDamage(hit.point, dmg, isCrit, isHead);
+            p.onHitZombie(dealt, isCrit, isHead);
           } else {
             spawnSparks(hit.point, isHead ? 0xfacc15 : eff.tracerHex, isHead ? 9 : 7, isHead ? 1.25 : 1.0);
             spawnFloatingDamage(hit.point, dmg, isCrit, isHead);
@@ -1108,13 +1662,30 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         }
       } else {
         const now = performance.now();
+        if (isReloading) return;
         const eff = getEffectiveWeaponStats(w, p.manorLv);
+        const fullStats = getWeaponFullStats(w);
         if (now - lastShot < eff.effectiveRate) return;
+        if (w.dur <= 0 || w.ammo <= 0) {
+          soundEngine.playDryFire();
+          if (w.ammo <= 0 && p.reserveAmmo > 0 && w.dur > 0) {
+            startReload();
+          } else {
+            p.onConsumeShot();
+          }
+          return;
+        }
         const shotAllowed = p.onConsumeShot();
         if (!shotAllowed) return;
 
         lastShot = now;
-        recoilOffset = 0.14;
+        const activeRecoil = eff.effectiveRecoil ?? fullStats.recoil;
+        const recoilNorm = Math.max(0.15, Math.min(1.5, activeRecoil / 45));
+        const adsDamp = adsActive ? 0.58 : 1.0;
+        recoilOffset = Math.min(0.26, (0.095 + recoilNorm * 0.08) * adsDamp);
+        recoilPitch += (0.012 + recoilNorm * 0.022) * adsDamp;
+        recoilYaw += (Math.random() - 0.5) * 0.012 * recoilNorm * adsDamp;
+
         (muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(eff.tracerHex);
         muzzleFlash.visible = w.type !== 'Bow';
         window.setTimeout(() => {
@@ -1125,6 +1696,8 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         const isExplosive =
           w.id === 'howitzer' || w.id === 'assault_gl' || w.id === 'bazooka';
         const pellets = w.pellets || 1;
+        const effectiveRange = Math.max(8, eff.effectiveRange || fullStats.range || 48);
+        const spreadMult = adsActive ? 0.35 : 1.0;
         camera.getWorldPosition(_rayOrigin);
         camera.getWorldQuaternion(_worldQuat);
         _baseDir.set(0, 0, -1).applyQuaternion(_worldQuat);
@@ -1139,28 +1712,40 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           number,
           { dmg: number; pos: THREE.Vector3; isCrit: boolean; isHead: boolean }
         >();
+        const hitPool = [...targetHitMeshes, ...zombieHitMeshes, ...wildlifeHitMeshes, ...patrolHitMeshes];
 
         for (let i = 0; i < pellets; i++) {
           const dir = _baseDir.clone();
-          dir.x += (Math.random() - 0.5) * eff.effectiveSpread;
-          dir.y += (Math.random() - 0.5) * eff.effectiveSpread;
+          dir.x += (Math.random() - 0.5) * eff.effectiveSpread * spreadMult;
+          dir.y += (Math.random() - 0.5) * eff.effectiveSpread * spreadMult;
           dir.normalize();
           spawnTracer(dir, eff.tracerHex);
 
           _raycaster.set(_rayOrigin, dir);
-          _raycaster.far = 48;
-          const hits = _raycaster.intersectObjects([...targetHitMeshes, ...zombieHitMeshes], false);
+          _raycaster.far = effectiveRange;
+          const hits = _raycaster.intersectObjects(hitPool, false);
           if (hits.length > 0) {
             const hit = hits[0];
-            const isHead = hit.object.userData.targetZone === 'head';
+            const distRatio = hit.distance / effectiveRange;
+            const falloff =
+              distRatio <= 0.65 ? 1 : Math.max(0.45, 1 - ((distRatio - 0.65) / 0.35) * 0.55);
+            const isHead = hit.object.userData.targetZone === 'head' || Boolean(hit.object.userData.isHead);
             const isCrit = isHead || Math.random() * 100 < totalCrit;
-            const dmg = Math.round(
-              eff.perPelletDmg * p.gearDmgMult * (isHead ? 1.85 : isCrit ? 1.5 : 1),
+            const dmg = Math.max(
+              1,
+              Math.round(
+                eff.perPelletDmg *
+                  p.gearDmgMult *
+                  falloff *
+                  (isHead ? 1.85 : isCrit ? 1.5 : 1),
+              ),
             );
             if (isCrit) anyCrit = true;
             if (isHead) anyHeadshot = true;
 
             const zombieId = hit.object.userData.zombieId as number | undefined;
+            const wid = hit.object.userData.wildlifeId as number | undefined;
+            const pid = hit.object.userData.patrolId as number | undefined;
             if (zombieId) {
               zombieDmgTotal += applyZombieDamage(
                 zombieId,
@@ -1183,6 +1768,20 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
                   isHead,
                 });
               }
+            } else if (wid) {
+              const dealt = applyWildlifeDamage(wid, dmg, hit.point, isHead);
+              zombieDmgTotal += dealt;
+              const key = 100000 + wid;
+              const prevEntry = zombieHitMap.get(key);
+              if (prevEntry) prevEntry.dmg += dealt;
+              else zombieHitMap.set(key, { dmg: dealt, pos: hit.point.clone(), isCrit, isHead });
+            } else if (pid) {
+              const dealt = applyPatrolDamage(pid, dmg, hit.point, isHead);
+              zombieDmgTotal += dealt;
+              const key = 200000 + pid;
+              const prevEntry = zombieHitMap.get(key);
+              if (prevEntry) prevEntry.dmg += dealt;
+              else zombieHitMap.set(key, { dmg: dealt, pos: hit.point.clone(), isCrit, isHead });
             } else {
               targetDmgTotal += dmg;
               lastTargetHitPoint = hit.point;
@@ -1215,8 +1814,13 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     const onMouseDown = (e: MouseEvent) => {
       if (propsRef.current.modalOpen) return;
       soundEngine.playUIClick();
+      soundEngine.startFallForestMusic();
       if (e.button === 2) {
-        rightDragging = true;
+        if (document.pointerLockElement === canvas) {
+          rightMouseDown = true;
+        } else {
+          rightDragging = true;
+        }
         return;
       }
       if (document.pointerLockElement !== canvas) {
@@ -1228,12 +1832,22 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       }
       if (e.button === 0) {
         leftMouseDown = true;
-        handlePrimaryAction();
+        const w = propsRef.current.equippedWeapon;
+        if (w.mag && activeFiringMode === 'burst' && !isReloading) {
+          handlePrimaryAction();
+          burstRemaining = 2;
+          nextBurstAt = performance.now() + 72;
+        } else {
+          handlePrimaryAction();
+        }
       }
     };
 
     const onMouseUp = (e: MouseEvent) => {
-      if (e.button === 2) rightDragging = false;
+      if (e.button === 2) {
+        rightDragging = false;
+        rightMouseDown = false;
+      }
       if (e.button === 0) leftMouseDown = false;
     };
 
@@ -1242,8 +1856,9 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     const onMouseMove = (e: MouseEvent) => {
       if (propsRef.current.modalOpen) return;
       if (document.pointerLockElement === canvas || rightDragging) {
-        yaw -= e.movementX * 0.0022;
-        pitch -= e.movementY * 0.0022;
+        const sens = adsActive ? 0.00125 : 0.0022;
+        yaw -= e.movementX * sens;
+        pitch -= e.movementY * sens;
         pitch = Math.max(-1.4, Math.min(1.4, pitch));
         playerRig.rotation.y = yaw;
         camera.rotation.x = pitch;
@@ -1263,13 +1878,19 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       const p = propsRef.current;
       if (!e.repeat) {
         if (code === 'KeyE') {
+          const nearbyChest = getNearbyChest(3.2);
+          const nearHandNode = getNearestForestNode('hand', 3.4);
           if (p.modalOpen) p.onCloseModals();
+          else if (p.extractReady && isNearOp()) p.onExtractOperation?.();
+          else if (nearbyChest) openChest(nearbyChest);
+          else if (nearHandNode) gatherForestNode(nearHandNode);
+          else if (isNearRiverBank()) tryFishRiver();
           else if (isNearBench() && !isNearShop()) p.onOpenModal('bench');
           else if (isNearShop()) p.onOpenModal('shop');
           else if (isNearManor()) p.onOpenModal('profile');
           else if (isNearOp()) p.onOpenModal('operation');
           else if (isNearCore()) p.onOpenModal('horde');
-          else p.onToast('Walk closer to the Shop, Workbench, Manor, Helipad, or Outpost Core!');
+          else p.onToast('Walk closer to the Shop, Workbench, Manor, Helipad, Resource Node, Riverbank, or Exploration Chest!');
           return;
         }
         if (code === 'KeyO') {
@@ -1311,14 +1932,50 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
           else p.onOpenModal('profile');
           return;
         }
-        if (code === 'KeyF' && !p.modalOpen && isNearBush() && bushGroup.visible) {
-          harvestBush();
-          return;
+        if (code === 'KeyF' && !p.modalOpen) {
+          const nearbyChest = getNearbyChest(3.2);
+          if (nearbyChest) {
+            openChest(nearbyChest);
+            return;
+          }
+          const nearHandNode = getNearestForestNode('hand', 3.4);
+          if (nearHandNode) {
+            gatherForestNode(nearHandNode);
+            return;
+          }
+          if (isNearBush() && bushGroup.visible) {
+            harvestBush();
+            return;
+          }
+          if (isNearRiverBank()) {
+            tryFishRiver();
+            return;
+          }
         }
         if (code === 'KeyR' && !p.modalOpen) {
-          reloadAnimTime = 0.85;
-          soundEngine.playReload();
-          p.onReload();
+          startReload();
+          return;
+        }
+        if (code === 'KeyQ' && !p.modalOpen) {
+          if (p.equippedWeapon.mag > 0) {
+            adsToggle = !adsToggle;
+            soundEngine.playFireModeClick();
+          }
+          return;
+        }
+        if (code === 'KeyX' && !p.modalOpen) {
+          const w = p.equippedWeapon;
+          const fullStats = getWeaponFullStats(w);
+          if (fullStats.firingModes.length > 1) {
+            const idx = fullStats.firingModes.indexOf(activeFiringMode);
+            activeFiringMode = fullStats.firingModes[(idx + 1) % fullStats.firingModes.length];
+            soundEngine.playFireModeClick();
+            p.onFiringModeChange?.(activeFiringMode);
+            p.onToast(`${w.name}: ${activeFiringMode.toUpperCase()} mode`);
+          } else {
+            p.onToast(`${w.name} only supports ${activeFiringMode.toUpperCase()} mode`);
+          }
+          return;
         }
         if (code.startsWith('Digit') && !p.modalOpen) {
           const idx = parseInt(code.replace('Digit', ''), 10) - 1;
@@ -1410,13 +2067,40 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         bushGroup.visible = true;
         bushHP = 100;
       }
+      for (let i = 0; i < forestNodes.length; i++) {
+        const fn = forestNodes[i];
+        if (!fn.group.visible && now >= fn.respawnAt) {
+          fn.group.visible = true;
+          fn.hp = fn.maxHp;
+        }
+      }
 
       const p = propsRef.current;
-      if (!p.modalOpen && leftMouseDown) {
+      // Burst queue execution
+      if (!p.modalOpen && burstRemaining > 0 && now >= nextBurstAt && !isReloading) {
+        burstRemaining--;
+        nextBurstAt = now + 72;
+        lastShot = 0; // allow burst cadence independent of semi interval
+        handlePrimaryAction();
+      } else if (!p.modalOpen && leftMouseDown && activeFiringMode === 'auto' && !isReloading) {
         const w = p.equippedWeapon;
-        if (w.mag && (w.rate || 200) <= 160) {
+        if (w.mag) {
           handlePrimaryAction();
         }
+      }
+
+      // ADS zoom toggle / hold
+      const canAds = !p.modalOpen && p.equippedWeapon.mag > 0 && !isReloading;
+      adsActive = canAds && (adsToggle || rightMouseDown);
+      if (adsActive !== currentAdsReported) {
+        currentAdsReported = adsActive;
+        p.onAdsChange?.(adsActive);
+      }
+      const wFullStats = getWeaponFullStats(p.equippedWeapon);
+      const targetFov = adsActive ? wFullStats.adsFov : 75;
+      if (Math.abs(camera.fov - targetFov) > 0.1) {
+        camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 14, dt);
+        camera.updateProjectionMatrix();
       }
 
       if (!p.modalOpen) {
@@ -1442,21 +2126,22 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
             spawnSparks(_sparkOrigin, 0x38bdf8, 3);
           }
         }
+        const groundY = getWalkableHeight(playerRig.position.x, playerRig.position.z) + 1.7;
         velocityY -= 18 * dt;
         playerRig.position.y += velocityY * dt;
-        if (playerRig.position.y > 11.5) {
-          playerRig.position.y = 11.5;
+        if (playerRig.position.y > groundY + 10.5) {
+          playerRig.position.y = groundY + 10.5;
           if (velocityY > 0) velocityY = 0;
         }
-        if (playerRig.position.y <= 1.7) {
-          playerRig.position.y = 1.7;
+        if (playerRig.position.y <= groundY) {
+          playerRig.position.y = groundY;
           velocityY = 0;
           isGrounded = true;
         }
 
         const distFromCenter = Math.hypot(playerRig.position.x, playerRig.position.z);
-        if (distFromCenter > 16.0) {
-          const ratio = 16.0 / distFromCenter;
+        if (distFromCenter > FALL_FOREST_PLAYABLE_RADIUS) {
+          const ratio = FALL_FOREST_PLAYABLE_RADIUS / distFromCenter;
           playerRig.position.x *= ratio;
           playerRig.position.z *= ratio;
         }
@@ -1510,21 +2195,49 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       }
 
       recoilOffset = THREE.MathUtils.damp(recoilOffset, 0, 14, dt);
+      recoilPitch = THREE.MathUtils.damp(recoilPitch, 0, adsActive ? 14 : 9.5, dt);
+      recoilYaw = THREE.MathUtils.damp(recoilYaw, 0, 11, dt);
+      playerRig.rotation.y = yaw + recoilYaw;
+      camera.rotation.x = Math.max(-1.4, Math.min(1.4, pitch + recoilPitch));
+
       dummyHitTilt = THREE.MathUtils.damp(dummyHitTilt, 0, 9, dt);
       dummyPivot.rotation.x = dummyHitTilt;
 
-      if (reloadAnimTime > 0) {
-        reloadAnimTime -= dt;
-        const progress = 1 - (reloadAnimTime / 0.85);
-        viewGroup.rotation.z = Math.sin(progress * Math.PI) * 0.45;
-        viewGroup.rotation.x = 0.38 * Math.sin(progress * Math.PI) + recoilOffset * 1.2;
-        viewGroup.position.y = -0.26 - 0.14 * Math.sin(progress * Math.PI);
+      if (switchAnimTime > 0) {
+        switchAnimTime = Math.max(0, switchAnimTime - dt);
+      }
+
+      const targetViewX = adsActive ? 0 : 0.32;
+      const targetViewY = adsActive ? -0.165 : -0.26;
+      const targetViewZ = adsActive ? -0.4 : -0.52;
+      const drawDrop = switchAnimTime > 0 ? Math.sin((switchAnimTime / 0.28) * Math.PI) * 0.26 : 0;
+
+      if (isReloading && reloadAnimTime > 0) {
+        reloadAnimTime = Math.max(0, reloadAnimTime - dt);
+        const progress = Math.min(1, 1 - reloadAnimTime / Math.max(0.01, reloadDuration));
+        const pct = Math.round(progress * 20) / 20;
+        if (pct !== lastReloadPct) {
+          lastReloadPct = pct;
+          p.onReloadProgress?.(progress);
+        }
+        viewGroup.rotation.z = Math.sin(progress * Math.PI) * 0.48;
+        viewGroup.rotation.x = 0.42 * Math.sin(progress * Math.PI) + recoilOffset * 1.1;
+        viewGroup.position.x = THREE.MathUtils.damp(viewGroup.position.x, targetViewX, 12, dt);
+        viewGroup.position.y = targetViewY - 0.16 * Math.sin(progress * Math.PI) - drawDrop;
+        if (reloadAnimTime <= 0) {
+          isReloading = false;
+          lastReloadPct = -1;
+          soundEngine.playReloadComplete();
+          p.onReloadProgress?.(null);
+          p.onReload();
+        }
       } else {
         viewGroup.rotation.z = THREE.MathUtils.damp(viewGroup.rotation.z, 0, 10, dt);
-        viewGroup.rotation.x = THREE.MathUtils.damp(viewGroup.rotation.x, recoilOffset * 1.2, 10, dt);
-        viewGroup.position.y = THREE.MathUtils.damp(viewGroup.position.y, -0.26, 10, dt);
+        viewGroup.rotation.x = THREE.MathUtils.damp(viewGroup.rotation.x, recoilOffset * 1.3, 10, dt);
+        viewGroup.position.x = THREE.MathUtils.damp(viewGroup.position.x, targetViewX, 14, dt);
+        viewGroup.position.y = THREE.MathUtils.damp(viewGroup.position.y, targetViewY - drawDrop, 12, dt);
       }
-      viewGroup.position.z = -0.52 + recoilOffset;
+      viewGroup.position.z = targetViewZ + recoilOffset;
 
       for (let i = tracers.length - 1; i >= 0; i--) {
         const t = tracers[i];
@@ -1580,6 +2293,38 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       opBeacon.scale.setScalar(beaconPulse);
       radarDish.rotation.y += dt * 0.85;
 
+      // Fall Forest ambient animations (watchtower beacon, campfires, chests & drifting leaves)
+      fallForest.watchtowerBeacon.scale.setScalar(0.82 + Math.sin(now * 0.005) * 0.28);
+      for (let i = 0; i < fallForest.fireMeshes.length; i++) {
+        const fm = fallForest.fireMeshes[i];
+        fm.scale.y = 0.85 + Math.sin(now * 0.013 + i * 2.1) * 0.22;
+        fm.rotation.y += dt * (i % 2 === 0 ? 1.8 : -2.2);
+      }
+      for (let i = 0; i < fallForest.chests.length; i++) {
+        const ch = fallForest.chests[i];
+        if (!ch.opened) {
+          ch.marker.rotation.y += dt * 2.2;
+          ch.marker.position.y = 1.42 + Math.sin(now * 0.0045 + i) * 0.14;
+          const d = Math.hypot(playerRig.position.x - ch.def.x, playerRig.position.z - ch.def.z);
+          if (d < 2.0) openChest(ch);
+        }
+      }
+      const leafT = now * 0.00055;
+      const lBase = fallForest.leafBasePos;
+      const lPhase = fallForest.leafPhase;
+      for (let i = 0; i < lPhase.length; i++) {
+        const ph = lPhase[i];
+        const i3 = i * 3;
+        const drop = ((leafT * 1.4 + ph * 2.1) % 1) * 11.2;
+        leafPosAttr.setXYZ(
+          i,
+          lBase[i3] + Math.sin(leafT * 2.4 + ph) * 2.2,
+          12.4 - drop,
+          lBase[i3 + 2] + Math.cos(leafT * 1.9 + ph) * 1.8,
+        );
+      }
+      leafPosAttr.needsUpdate = true;
+
       coreCrystal.rotation.y += dt * 1.4;
       coreCrystal.position.y = 1.55 + Math.sin(now * 0.004) * 0.1;
       const coreHex =
@@ -1626,10 +2371,12 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
             _zombieMoveDir.set(targetDx / Math.max(0.001, targetDist), 0, targetDz / Math.max(0.001, targetDist));
             z.group.position.addScaledVector(_zombieMoveDir, z.speed * dt);
             const r = Math.hypot(z.group.position.x, z.group.position.z);
-            if (r > 15.8) {
-              z.group.position.x *= 15.8 / r;
-              z.group.position.z *= 15.8 / r;
+            const maxZRad = FALL_FOREST_PLAYABLE_RADIUS - 1.5;
+            if (r > maxZRad) {
+              z.group.position.x *= maxZRad / r;
+              z.group.position.z *= maxZRad / r;
             }
+            z.group.position.y = getWalkableHeight(z.group.position.x, z.group.position.z);
           } else if (now >= z.nextAttackAt) {
             z.nextAttackAt = now + 1150;
             if (attackCore) {
@@ -1656,7 +2403,10 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       for (let i = lootCrates.length - 1; i >= 0; i--) {
         const crate = lootCrates[i];
         crate.group.rotation.y += dt * 1.9;
-        crate.group.position.y = 0.45 + Math.sin(now * 0.005 + i) * 0.08;
+        crate.group.position.y =
+          getWalkableHeight(crate.group.position.x, crate.group.position.z) +
+          0.42 +
+          Math.sin(now * 0.005 + i) * 0.08;
         const d = Math.hypot(
           playerRig.position.x - crate.group.position.x,
           playerRig.position.z - crate.group.position.z,
@@ -1670,15 +2420,181 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         }
       }
 
+      // Helipad Extraction Beacon visual pulse & auto-check
+      extractBeaconGroup.visible = Boolean(p.extractReady);
+      if (p.extractReady) {
+        extractRing.scale.setScalar(0.95 + Math.sin(now * 0.008) * 0.14);
+        extractPillar.rotation.y += dt * 0.9;
+      }
+
+      // Update roaming Fall Forest Wildlife (Deer flee, Wolf/Bear territorial chase & leash)
+      camera.getWorldPosition(_camWorldPos);
+      const safeOutpostFree = p.operationStage === null && p.hordeWave === null;
+      for (let i = 0; i < wildlifeEntities.length; i++) {
+        const we = wildlifeEntities[i];
+        if (!we.alive) {
+          if (now >= we.respawnAt) {
+            we.alive = true;
+            we.hp = we.maxHp;
+            we.provoked = false;
+            we.group.position.set(we.homeX, getWalkableHeight(we.homeX, we.homeZ), we.homeZ);
+            we.hpFill.scale.x = 1;
+            we.group.visible = true;
+          }
+          continue;
+        }
+        if (we.flashUntil > 0 && now >= we.flashUntil) {
+          we.flashUntil = 0;
+          (we.body.material as THREE.MeshStandardMaterial).color.setHex(we.baseBodyHex);
+          (we.head.material as THREE.MeshStandardMaterial).color.setHex(we.baseHeadHex);
+        }
+        we.hpBar.lookAt(_camWorldPos);
+        if (p.modalOpen) continue;
+        const def = WILDLIFE_STATS[we.kind];
+        const dxP = playerRig.position.x - we.group.position.x;
+        const dzP = playerRig.position.z - we.group.position.z;
+        const distP = Math.hypot(dxP, dzP);
+        const distHome = Math.hypot(we.group.position.x - we.homeX, we.group.position.z - we.homeZ);
+        let speed = 0;
+        let dirX = 0;
+        let dirZ = 0;
+
+        if (def.behavior === 'passive_flee') {
+          if (distP < def.detectRange || we.provoked) {
+            dirX = -dxP / Math.max(0.001, distP);
+            dirZ = -dzP / Math.max(0.001, distP);
+            speed = def.fleeSpeed || def.speed;
+            if (distP > def.leashRange) we.provoked = false;
+          } else {
+            we.wanderTimer -= dt;
+            if (we.wanderTimer <= 0) {
+              we.wanderTimer = 2.5 + Math.random() * 3.5;
+              we.wanderAngle = distHome > 7 ? Math.atan2(we.homeX - we.group.position.x, we.homeZ - we.group.position.z) : Math.random() * Math.PI * 2;
+            }
+            dirX = Math.sin(we.wanderAngle);
+            dirZ = Math.cos(we.wanderAngle);
+            speed = def.speed * 0.45;
+          }
+        } else {
+          const aggro = safeOutpostFree && (distP < def.detectRange || we.provoked) && distHome < def.leashRange && Math.hypot(playerRig.position.x, playerRig.position.z) > 12.2;
+          if (aggro) {
+            if (distP > def.attackRange) {
+              dirX = dxP / Math.max(0.001, distP);
+              dirZ = dzP / Math.max(0.001, distP);
+              speed = def.speed;
+            } else if (now >= we.nextAttackAt) {
+              we.nextAttackAt = now + def.attackCdMs;
+              recoilOffset = 0.1;
+              p.onPlayerDamaged(def.dmg);
+            }
+            we.group.rotation.y = Math.atan2(dxP, dzP);
+          } else {
+            we.provoked = false;
+            if (distHome > 4) {
+              dirX = (we.homeX - we.group.position.x) / distHome;
+              dirZ = (we.homeZ - we.group.position.z) / distHome;
+              speed = def.speed * 0.65;
+            } else {
+              we.wanderTimer -= dt;
+              if (we.wanderTimer <= 0) {
+                we.wanderTimer = 2.5 + Math.random() * 3.5;
+                we.wanderAngle = Math.random() * Math.PI * 2;
+              }
+              dirX = Math.sin(we.wanderAngle);
+              dirZ = Math.cos(we.wanderAngle);
+              speed = def.speed * 0.35;
+            }
+          }
+        }
+        if (speed > 0) {
+          we.group.position.x += dirX * speed * dt;
+          we.group.position.z += dirZ * speed * dt;
+          const rW = Math.hypot(we.group.position.x, we.group.position.z);
+          if (rW < 12.0 && we.homeX * we.homeX + we.homeZ * we.homeZ > 150) {
+            we.group.position.x *= 12.0 / Math.max(0.01, rW);
+            we.group.position.z *= 12.0 / Math.max(0.01, rW);
+          }
+          const maxR = FALL_FOREST_PLAYABLE_RADIUS - 2;
+          if (rW > maxR) {
+            we.group.position.x *= maxR / rW;
+            we.group.position.z *= maxR / rW;
+          }
+          we.group.position.y = getWalkableHeight(we.group.position.x, we.group.position.z);
+          we.group.rotation.y = Math.atan2(dirX, dirZ);
+        }
+        const legSwing = speed > 0 ? Math.sin(now * 0.012 + we.id) * 0.38 : 0;
+        for (let li = 0; li < we.legs.length; li++) {
+          we.legs[li].rotation.x = (li % 2 === 0 ? 1 : -1) * legSwing;
+        }
+      }
+
+      // Update Ambient Infected Patrols (only active outside Op/Horde so wave counts stay clean)
+      for (let i = 0; i < ambientPatrols.length; i++) {
+        const z = ambientPatrols[i];
+        z.group.visible = safeOutpostFree && z.alive;
+        if (!z.alive) {
+          if (now >= z.respawnAt) {
+            z.alive = true;
+            z.hp = z.maxHp;
+            z.group.position.set(z.homeX, getWalkableHeight(z.homeX, z.homeZ), z.homeZ);
+            z.hpFill.scale.x = 1;
+          }
+          continue;
+        }
+        if (!safeOutpostFree || p.modalOpen) continue;
+        if (z.flashUntil > 0 && now >= z.flashUntil) {
+          z.flashUntil = 0;
+          (z.torso.material as THREE.MeshStandardMaterial).color.setHex(z.baseBodyHex);
+          (z.head.material as THREE.MeshStandardMaterial).color.setHex(z.baseHeadHex);
+        }
+        const dxP = playerRig.position.x - z.group.position.x;
+        const dzP = playerRig.position.z - z.group.position.z;
+        const distP = Math.hypot(dxP, dzP);
+        const distHome = Math.hypot(z.group.position.x - z.homeX, z.group.position.z - z.homeZ);
+        let moving = false;
+        if (distP < 14 && distHome < 24 && Math.hypot(playerRig.position.x, playerRig.position.z) > 12.2) {
+          z.group.rotation.y = Math.atan2(dxP, dzP);
+          if (distP > 1.65) {
+            z.group.position.x += (dxP / distP) * z.speed * dt;
+            z.group.position.z += (dzP / distP) * z.speed * dt;
+            moving = true;
+          } else if (now >= z.nextAttackAt) {
+            z.nextAttackAt = now + 1200;
+            recoilOffset = 0.12;
+            p.onPlayerDamaged(z.dmg);
+          }
+        } else if (distHome > 4.5) {
+          const dxH = z.homeX - z.group.position.x;
+          const dzH = z.homeZ - z.group.position.z;
+          z.group.position.x += (dxH / distHome) * z.speed * 0.6 * dt;
+          z.group.position.z += (dzH / distHome) * z.speed * 0.6 * dt;
+          z.group.rotation.y = Math.atan2(dxH, dzH);
+          moving = true;
+        }
+        z.group.position.y = getWalkableHeight(z.group.position.x, z.group.position.z);
+        const sw = Math.sin(now * 0.008 + z.id) * 0.28;
+        z.armL.rotation.x = -1.15 + sw;
+        z.armR.rotation.x = -1.15 - sw;
+        z.legL.rotation.x = moving ? -sw * 1.15 : 0;
+        z.legR.rotation.x = moving ? sw * 1.15 : 0;
+        z.hpBar.lookAt(_camWorldPos);
+      }
+
       let nextPrompt = '';
-      if (!p.modalOpen && isNearBench()) {
+      if (!p.modalOpen && p.extractReady && isNearOp()) {
+        nextPrompt = 'Press [E] to Extract by Helicopter & Claim Fall Forest Rewards!';
+      } else if (!p.modalOpen && isNearBench()) {
         nextPrompt = 'Press [C] to Open Gear Workstation (Crafting Workbench)';
       } else if (!p.modalOpen && isNearShop()) {
         nextPrompt = 'Press [E] to Open Trade Shop';
       } else if (!p.modalOpen && isNearManor()) {
         nextPrompt = `Press [M] or [E] to Upgrade Manor (Lv.${p.manorLv})`;
       } else if (!p.modalOpen && isNearOp()) {
-        nextPrompt = 'Press [O] or [E] for Area Operation: Black Mire Signal';
+        const opTitle =
+          p.operationChapterId === 'fall_forest_adventure'
+            ? 'Operation: Fall Forest Adventure'
+            : 'Operation: Black Mire Signal';
+        nextPrompt = `Press [O] or [E] for Area ${opTitle}`;
       } else if (!p.modalOpen && isNearCore()) {
         nextPrompt = 'Press [G] or [E] for Infected Horde Defense · [V] Repair Core';
       } else if (!p.modalOpen && isNearBush() && bushGroup.visible) {
@@ -1687,6 +2603,26 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
         nextPrompt = `Mining Rock (${rockHP}%) — Equip Stone Pickaxe [2] & Left-Click to Mine`;
       } else if (!p.modalOpen && isNearTree() && treeGroup.visible) {
         nextPrompt = `Tree (${treeHP}%) — Equip Stone Axe [1] & Left-Click to Chop`;
+      } else if (!p.modalOpen) {
+        const nearNode = getNearestForestNode(undefined, 4.4);
+        const chest = getNearbyChest(3.2);
+        if (chest) {
+          nextPrompt = `Press [E] or [F] to Open ${chest.def.chestTitle} (${chest.def.landmarkName})`;
+        } else if (nearNode) {
+          const def = GATHER_NODE_DEFS[nearNode.kind];
+          const toolHint =
+            def.tool === 'axe'
+              ? 'Equip Axe [1] & Left-Click'
+              : def.tool === 'pickaxe'
+              ? 'Equip Pickaxe [2] & Left-Click'
+              : 'Press [E]/[F] to Gather';
+          nextPrompt = `${def.name} (${Math.round((nearNode.hp / nearNode.maxHp) * 100)}%) — ${toolHint}`;
+        } else if (isNearRiverBank()) {
+          nextPrompt = 'Fall Forest River — Press [E] or [F] to Fish (Salmon / Eel / Shrimp)';
+        } else {
+          const lmLabel = getNearbyLandmarkLabel();
+          if (lmLabel) nextPrompt = `Exploring: ${lmLabel}`;
+        }
       }
 
       if (nextPrompt !== lastPrompt) {
@@ -1743,6 +2679,7 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
     return () => {
       disposed = true;
       syncCombatStateRef.current = null;
+      soundEngine.stopMusic();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
 
@@ -1760,12 +2697,18 @@ export const IslandCanvas: React.FC<IslandCanvasProps> = ({
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
 
       scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
           obj.geometry.dispose();
+          const disposeMat = (m: THREE.Material) => {
+            if (obj.userData?.disposeMap && 'map' in m && m.map instanceof THREE.Texture) {
+              m.map.dispose();
+            }
+            m.dispose();
+          };
           if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m.dispose());
+            obj.material.forEach(disposeMat);
           } else {
-            obj.material.dispose();
+            disposeMat(obj.material);
           }
         }
       });

@@ -371,13 +371,16 @@ export const GUNS_DB: GunItem[] = [
   { id: 'mp5', name: 'MP5 SMG', type: 'SMG', subType: 'SMGs', rarity: 'rare', currency: 'GB', price: 3200, dmg: 29, mag: 30, rate: 105, spread: 0.025, color: 0x1e293b, desc: 'Precision roller-delayed SMG favored by Camp veterans.' },
   { id: 'vector', name: 'Vector SMG', type: 'SMG', subType: 'SMGs', rarity: 'epic', currency: 'GB', price: 4600, dmg: 28, mag: 38, rate: 80, spread: 0.028, color: 0x475569, desc: 'Ultra-high cyclic rate SMG that shreds close-range infected.' },
   { id: 'bizon', name: 'PP-19 Bizon SMG', type: 'SMG', subType: 'SMGs', rarity: 'epic', currency: 'GB', price: 5100, dmg: 30, mag: 53, rate: 98, spread: 0.027, color: 0x334155, desc: 'Helical-drum SMG built for sustained suppression without reloads.' },
+  { id: 'mp7', name: 'MP7 Tactical SMG', type: 'SMG', subType: 'SMGs', rarity: 'epic', currency: 'GB', price: 5750, dmg: 31, mag: 40, rate: 84, spread: 0.024, color: 0x262f3b, desc: 'Compact PDW chambered in high-velocity armor-piercing rounds.' },
   { id: 'p90', name: 'P90 Tactical SMG', type: 'SMG', subType: 'SMGs', rarity: 'gold', currency: 'GB', price: 6500, dmg: 33, mag: 50, rate: 85, spread: 0.022, color: 0x1f2937, desc: '50-round top-fed bullpup SMG with high-velocity armor piercing.' },
 
   // ================= SHOTGUNS =================
+  { id: 'double_barrel', name: 'Coach Double-Barrel', type: 'Shotgun', subType: 'Shotguns', rarity: 'common', currency: 'ND', price: 680, dmg: 20, pellets: 6, mag: 2, rate: 480, spread: 0.088, color: 0x6b4423, desc: 'Break-action woodsman shotgun delivering twin buckshot blasts up close.' },
   { id: 'm870', name: 'Remington M870', type: 'Shotgun', subType: 'Shotguns', rarity: 'uncommon', currency: 'ND', price: 950, dmg: 18, pellets: 6, mag: 6, rate: 750, spread: 0.08, color: 0x3f3f46, desc: 'Pump-action shotgun firing 6 buckshot pellets per blast.' },
   { id: 'm590', name: '590M Shotgun', type: 'Shotgun', subType: 'Shotguns', rarity: 'rare', currency: 'GB', price: 3400, dmg: 21, pellets: 6, mag: 10, rate: 680, spread: 0.075, color: 0x1e293b, desc: 'Magazine-fed tactical shotgun for fast combat reloads.' },
   { id: 'spas12', name: 'SPAS-12 Combat', type: 'Shotgun', subType: 'Shotguns', rarity: 'epic', currency: 'GB', price: 5400, dmg: 23, pellets: 7, mag: 8, rate: 640, spread: 0.072, color: 0x334155, desc: 'Semi-auto combat shotgun with folding steel stock.' },
   { id: 'sam_tactical', name: 'Sam Tactical Shotgun', type: 'Shotgun', subType: 'Shotguns', rarity: 'epic', currency: 'GB', price: 6800, dmg: 24, pellets: 7, mag: 10, rate: 610, spread: 0.07, color: 0x475569, desc: 'High-maneuverability tactical shotgun built for Area Operations.' },
+  { id: 'aa12', name: 'AA-12 Auto Shotgun', type: 'Shotgun', subType: 'Shotguns', rarity: 'gold', currency: 'GB', price: 8900, dmg: 22, pellets: 6, mag: 20, rate: 250, spread: 0.078, color: 0x3b424c, desc: 'Full-auto drum shotgun engineered to mow down close-range swarms.' },
   { id: 'ksg', name: 'KSG Shotgun', type: 'Shotgun', subType: 'Shotguns', rarity: 'gold', currency: 'GB', price: 7500, dmg: 25, pellets: 7, mag: 12, rate: 620, spread: 0.07, color: 0xca8a04, desc: 'Dual-tube bullpup shotgun dominating mid-high manor PvE.' },
   { id: 'rds', name: 'Red Dot Shotgun', type: 'Shotgun', subType: 'Shotguns', rarity: 'gold', currency: 'GB', price: 9200, dmg: 27, pellets: 7, mag: 10, rate: 590, spread: 0.065, color: 0x0f172a, desc: 'Optic-mounted combat shotgun with devastating pellet density.' },
   { id: 'lss', name: 'Lead-Shove Shotgun', type: 'Shotgun', subType: 'Shotguns', rarity: 'gold', currency: 'GB', price: 11000, dmg: 29, pellets: 8, mag: 8, rate: 580, spread: 0.065, color: 0x991b1b, desc: 'Evolved crimson shotgun scaling through every manor tier.' },
@@ -385,7 +388,9 @@ export const GUNS_DB: GunItem[] = [
   { id: 'bionic_basilisk', name: 'Bionic Basilisk Shotgun', type: 'Shotgun', subType: 'Shotguns', rarity: 'gold', currency: 'GB', price: 17200, dmg: 36, pellets: 8, mag: 10, rate: 540, spread: 0.058, color: 0x7c3aed, desc: 'Bionic apex shotgun firing high-impact bio-slug buckshot.' },
 
   // ================= SNIPER RIFLES =================
+  { id: 'kar98k', name: 'Kar98k Sniper Rifle', type: 'Sniper', subType: 'Sniper Rifles', rarity: 'rare', currency: 'GB', price: 3200, dmg: 98, mag: 5, rate: 1120, spread: 0.0035, color: 0x6b4423, desc: 'Classic bolt-action service rifle prized for reliable Fall Forest headshots.' },
   { id: 'mosin', name: 'Mosin-Nagant Rifle', type: 'Sniper', subType: 'Sniper Rifles', rarity: 'rare', currency: 'GB', price: 2800, dmg: 92, mag: 5, rate: 1150, spread: 0.004, color: 0x78350f, desc: 'Classic bolt-action wooden marksman rifle.' },
+  { id: 'svd', name: 'SVD Dragunov DMR', type: 'Sniper', subType: 'Sniper Rifles', rarity: 'epic', currency: 'GB', price: 5800, dmg: 88, mag: 10, rate: 420, spread: 0.0045, color: 0x4b5563, desc: 'Semi-auto designated marksman rifle for rapid precision follow-up shots.' },
   { id: 'sv98', name: 'SV-98 Sniper Rifle', type: 'Sniper', subType: 'Sniper Rifles', rarity: 'epic', currency: 'GB', price: 5200, dmg: 108, mag: 8, rate: 1080, spread: 0.0025, color: 0x15803d, desc: 'Green-chassis tactical sniper rifle with 8-round detachable mag.' },
   { id: 'm24', name: 'M24 Sniper Rifle', type: 'Sniper', subType: 'Sniper Rifles', rarity: 'epic', currency: 'GB', price: 6400, dmg: 118, mag: 5, rate: 1050, spread: 0.002, color: 0x3f6212, desc: 'Long-range bolt-action sniper with 8x optics & bipod.' },
   { id: 'awm', name: 'AWM Sniper Rifle', type: 'Sniper', subType: 'Sniper Rifles', rarity: 'epic', currency: 'GB', price: 8900, dmg: 142, mag: 5, rate: 1020, spread: 0.0015, color: 0x365314, desc: 'Heavy magnum bolt-action sniper built for armor piercing.' },
@@ -397,8 +402,10 @@ export const GUNS_DB: GunItem[] = [
 
   // ================= PISTOLS & DUALIES =================
   { id: 'stroke_pistol', name: 'Stroke Pistol', type: 'Pistol', subType: 'Pistols & Dualies', rarity: 'common', currency: 'ND', price: 420, dmg: 24, mag: 12, rate: 260, spread: 0.018, color: 0x475569, desc: 'Classic lightweight survival sidearm for quick backup shots.' },
+  { id: 'm9', name: 'M9 Beretta Pistol', type: 'Pistol', subType: 'Pistols & Dualies', rarity: 'common', currency: 'ND', price: 540, dmg: 25, mag: 15, rate: 230, spread: 0.016, color: 0x334155, desc: 'Balanced 9mm military sidearm with crisp sight picture.' },
   { id: 'revolver', name: 'Tactical Revolver', type: 'Pistol', subType: 'Pistols & Dualies', rarity: 'uncommon', currency: 'ND', price: 750, dmg: 34, mag: 6, rate: 360, spread: 0.015, color: 0x64748b, desc: 'Six-shot heavy magnum sidearm with crisp iron sights.' },
   { id: 'p226', name: 'P226 Sidearm', type: 'Pistol', subType: 'Pistols & Dualies', rarity: 'rare', currency: 'GB', price: 1800, dmg: 28, mag: 15, rate: 210, spread: 0.014, color: 0x1e293b, desc: 'Reliable tactical semi-auto pistol with 15-round capacity.' },
+  { id: 'usp45', name: 'USP-45 Tactical', type: 'Pistol', subType: 'Pistols & Dualies', rarity: 'rare', currency: 'GB', price: 2300, dmg: 36, mag: 12, rate: 255, spread: 0.013, color: 0x27272a, desc: 'Suppressor-ready .45 ACP pistol prized for steady stopping power.' },
   { id: 'g18', name: 'G18 Auto Pistol', type: 'Pistol', subType: 'Pistols & Dualies', rarity: 'epic', currency: 'GB', price: 3600, dmg: 21, mag: 24, rate: 95, spread: 0.032, color: 0x334155, desc: 'Full-auto machine pistol delivering rapid close-quarters bursts.' },
   { id: 'desert_eagle', name: 'Desert Eagle', type: 'Pistol', subType: 'Pistols & Dualies', rarity: 'epic', currency: 'GB', price: 4900, dmg: 64, mag: 7, rate: 390, spread: 0.012, color: 0xcbd5e1, desc: 'High-caliber chrome hand cannon with massive single-shot punch.' },
   { id: 'crimson_dualies', name: 'Crimson Eagle Dualies', type: 'Special', subType: 'Pistols & Dualies', rarity: 'gold', currency: 'GB', price: 13500, dmg: 42, mag: 20, rate: 145, spread: 0.022, color: 0xdc2626, desc: 'Twin high-caliber pistols engraved with crimson battle markings.' },
@@ -406,11 +413,13 @@ export const GUNS_DB: GunItem[] = [
 
   // ================= BOWS & CROSSBOWS =================
   { id: 'simple_bow', name: 'Simple Survival Bow', type: 'Bow', subType: 'Bows & Crossbows', rarity: 'common', currency: 'ND', price: 350, dmg: 52, mag: 1, rate: 620, spread: 0.008, color: 0x78350f, desc: 'Silent wooden hunting bow crafted for early-game stealth.' },
+  { id: 'recurve_bow', name: 'Hunter Recurve Bow', type: 'Bow', subType: 'Bows & Crossbows', rarity: 'uncommon', currency: 'ND', price: 1100, dmg: 74, mag: 1, rate: 580, spread: 0.006, color: 0x5c3e26, desc: 'Laminated recurve hunting bow favored in misty Fall Forest patrols.' },
   { id: 'compound_bow', name: 'Expert Compound Bow', type: 'Bow', subType: 'Bows & Crossbows', rarity: 'rare', currency: 'GB', price: 3200, dmg: 96, mag: 1, rate: 560, spread: 0.004, color: 0x334155, desc: 'High-tension pulley bow delivering lethal silent headshots.' },
   { id: 'carbon_crossbow', name: 'Carbon Tactical Crossbow', type: 'Bow', subType: 'Bows & Crossbows', rarity: 'epic', currency: 'GB', price: 6800, dmg: 128, mag: 4, rate: 680, spread: 0.003, color: 0x1e293b, desc: 'Four-bolt magazine repeating crossbow with reflex sight.' },
   { id: 'tidebreaker_bow', name: 'Tidebreaker Bow', type: 'Bow', subType: 'Bows & Crossbows', rarity: 'gold', currency: 'GB', price: 11800, dmg: 162, mag: 1, rate: 500, spread: 0.002, color: 0x0284c7, desc: 'Evolved tactical bow firing high-velocity armor-piercing arrows.' },
 
   // ================= HEAVY & EVOLVED =================
+  { id: 'm249', name: 'M249 SAW LMG', type: 'Heavy / Evo', subType: 'Heavy & Evolved', rarity: 'epic', currency: 'GB', price: 9100, dmg: 38, mag: 100, rate: 92, spread: 0.028, color: 0x3f4a3c, desc: 'Belt-fed light machine gun laying down relentless Horde suppression fire.' },
   { id: 'howitzer', name: 'Howitzer Launcher', type: 'Heavy / Evo', subType: 'Heavy & Evolved', rarity: 'epic', currency: 'GB', price: 8400, dmg: 145, mag: 6, rate: 920, spread: 0.025, color: 0x4d7c0f, desc: 'Rotary explosive grenade launcher for clearing infected hordes.' },
   { id: 'assault_gl', name: 'Assault Grenade Launcher', type: 'Heavy / Evo', subType: 'Heavy & Evolved', rarity: 'gold', currency: 'GB', price: 11800, dmg: 175, mag: 8, rate: 840, spread: 0.022, color: 0x334155, desc: 'Rapid-feed 8-round heavy launcher built for Death High waves.' },
   { id: 'flamethrower', name: 'Flamethrower', type: 'Heavy / Evo', subType: 'Heavy & Evolved', rarity: 'epic', currency: 'GB', price: 9600, dmg: 38, mag: 60, rate: 95, spread: 0.05, color: 0xdc2626, desc: 'Pressurized napalm projector scorching everything in front.' },
@@ -423,6 +432,8 @@ export const GUNS_DB: GunItem[] = [
   { id: 'donar', name: 'Donar Electromagnetic', type: 'Heavy / Evo', subType: 'Heavy & Evolved', rarity: 'gold', currency: 'GB', price: 18000, dmg: 54, mag: 50, rate: 98, spread: 0.015, color: 0x06b6d4, desc: 'High-tech electromagnetic rail machine gun.' },
 
   // ================= MELEE & SHIELDS =================
+  { id: 'baseball_bat', name: 'Baseball Bat', type: 'Melee', subType: 'Melee & Shields', rarity: 'common', currency: 'ND', price: 420, dmg: 38, rate: 480, color: 0x92623a, isMelee: true, desc: 'Reinforced hardwood slugger ideal for fending off early shamblers.' },
+  { id: 'kukri', name: 'Kukri Machete', type: 'Melee', subType: 'Melee & Shields', rarity: 'uncommon', currency: 'ND', price: 980, dmg: 48, rate: 390, color: 0x64748b, isMelee: true, desc: 'Curved steel bush blade crafted for fast Fall Forest skirmishes.' },
   { id: 'stun_baton', name: 'Stun Baton', type: 'Melee', subType: 'Melee & Shields', rarity: 'rare', currency: 'GB', price: 2200, dmg: 55, rate: 420, color: 0x0284c7, isMelee: true, desc: 'Electrified baton delivering rapid shock strikes in close combat.' },
   { id: 'sawblade', name: 'Sawblade', type: 'Melee', subType: 'Melee & Shields', rarity: 'epic', currency: 'GB', price: 4800, dmg: 85, rate: 520, color: 0x94a3b8, isMelee: true, desc: 'Serrated heavy blade built for warrior melee combos.' },
   { id: 'katana', name: 'Steel Katana', type: 'Melee', subType: 'Melee & Shields', rarity: 'epic', currency: 'GB', price: 6400, dmg: 98, rate: 460, color: 0xe2e8f0, isMelee: true, desc: 'Razor-sharp folded blade favored for fast warrior slashes.' },
@@ -717,6 +728,18 @@ export const RECIPES_DB: RecipeItem[] = [
   { id: 'steyr', cat: 'weapons', outType: 'weapon', xp: 280, time: 2000, desc: 'Craft Manor 26+ Steyr Sniper Rifle.', ings: { titanium_alloy: 10, special_cast_iron: 8, nanofiber: 6, polymer_coating: 6 } },
   { id: 'donar', cat: 'weapons', outType: 'weapon', xp: 340, time: 2100, desc: 'Craft Donar Electromagnetic Gun.', ings: { titanium_alloy: 12, carbon_steel: 10, nanofiber: 8, polymer_coating: 8 } },
   { id: 'shadowfly', cat: 'weapons', outType: 'weapon', xp: 380, time: 2150, desc: 'Craft evolved Shadowfly Dualies.', ings: { special_cast_iron: 10, carbon_steel: 10, coated_fabric: 8, polymer_coating: 8 } },
+  // Newly audited LifeAfter weapon crafting formulas
+  { id: 'baseball_bat', cat: 'weapons', outType: 'weapon', xp: 30, time: 950, desc: 'Craft hardwood Baseball Bat melee weapon.', ings: { wood: 14, pig_iron: 2, bone: 4 } },
+  { id: 'kukri', cat: 'weapons', outType: 'weapon', xp: 45, time: 1100, desc: 'Craft curved Kukri Machete bush blade.', ings: { pig_iron: 6, wood: 8, hide: 4 } },
+  { id: 'double_barrel', cat: 'weapons', outType: 'weapon', xp: 48, time: 1200, desc: 'Craft break-action Coach Double-Barrel shotgun.', ings: { pig_iron: 8, wood: 10, hex_nail: 4 } },
+  { id: 'm9', cat: 'weapons', outType: 'weapon', xp: 42, time: 1100, desc: 'Craft M9 Beretta 9mm sidearm.', ings: { pig_iron: 7, hex_nail: 4, iron_ore: 4 } },
+  { id: 'recurve_bow', cat: 'weapons', outType: 'weapon', xp: 52, time: 1150, desc: 'Craft silent Hunter Recurve Bow.', ings: { wood: 16, hemp_stem: 6, bone: 4 } },
+  { id: 'usp45', cat: 'weapons', outType: 'weapon', xp: 78, time: 1350, desc: 'Craft tactical USP-45 sidearm.', ings: { iron_casting: 6, hard_alu: 4, screw: 4 } },
+  { id: 'kar98k', cat: 'weapons', outType: 'weapon', xp: 115, time: 1550, desc: 'Craft bolt-action Kar98k Sniper Rifle.', ings: { hard_alu: 6, steel_pipe: 4, old_cypress: 6, screw: 6 } },
+  { id: 'mp7', cat: 'weapons', outType: 'weapon', xp: 155, time: 1650, desc: 'Craft compact MP7 Tactical PDW SMG.', ings: { steel_pipe: 6, eng_plastic: 8, screw: 8, polymer_coating: 4 } },
+  { id: 'svd', cat: 'weapons', outType: 'weapon', xp: 175, time: 1720, desc: 'Craft semi-auto SVD Dragunov DMR.', ings: { steel_pipe: 8, eng_plastic: 8, titanium_alloy: 4, screw: 8 } },
+  { id: 'aa12', cat: 'weapons', outType: 'weapon', xp: 215, time: 1850, desc: 'Craft full-auto AA-12 Drum Shotgun.', ings: { steel_pipe: 10, eng_plastic: 10, smokeless_gp: 10, polymer_coating: 5 } },
+  { id: 'm249', cat: 'weapons', outType: 'weapon', xp: 235, time: 1950, desc: 'Craft belt-fed M249 SAW LMG.', ings: { steel_pipe: 12, titanium_alloy: 6, eng_plastic: 10, polymer_coating: 6 } },
 
   // ================= ARMOR, DRONES, PENDANTS & FLYING BAGS =================
   { id: 'police_jacket', cat: 'gear', outType: 'gear', xp: 35, time: 1000, desc: 'Craft Police Kevlar Jacket (+80 HP, 10% DEF).', ings: { armor_layer: 2, pig_iron: 2, rag: 4 } },
@@ -734,6 +757,53 @@ export const RECIPES_DB: RecipeItem[] = [
   { id: 'ammo_box', cat: 'supplies', outType: 'ammo', outQty: 60, xp: 15, time: 750, desc: 'Craft +60 Reserve Bullets.', ings: { black_powder: 2, iron_ore: 3, wood: 4 } },
   { id: 'repair_kit', cat: 'supplies', outType: 'repair', outQty: 1, xp: 20, time: 800, desc: 'Craft & apply Fine Repair (100% Durability).', ings: { pig_iron: 2, rag: 2, resin: 2 } },
 ];
+
+// Complete crafting coverage for every remaining LifeAfter weapon in GUNS_DB without duplicating handcrafted formulas
+(() => {
+  const existing = new Set(RECIPES_DB.map((r) => r.id));
+  GUNS_DB.forEach((g) => {
+    if (g.subType === 'Ammo & Kits' || existing.has(g.id)) return;
+    let ings: Record<string, number>;
+    let xp = 60;
+    let time = 1300;
+    if (g.rarity === 'common') {
+      ings = { pig_iron: 6, wood: 12, bone: 4 };
+      xp = 38; time = 1100;
+    } else if (g.rarity === 'uncommon') {
+      ings = { pig_iron: 8, hex_nail: 6, wood: 10 };
+      xp = 56; time = 1250;
+    } else if (g.rarity === 'rare') {
+      ings = { iron_casting: 8, hard_alu: 6, screw: 6, wood_core: 6 };
+      xp = 95; time = 1480;
+    } else if (g.rarity === 'epic') {
+      ings = { steel_pipe: 8, eng_plastic: 8, screw: 8, polymer_coating: 4 };
+      xp = 155; time = 1680;
+    } else {
+      const highTier = (g.price || 0) >= 13000;
+      ings = highTier
+        ? { titanium_alloy: 10, special_cast_iron: 8, carbon_steel: 6, polymer_coating: 6 }
+        : { titanium_alloy: 8, steel_pipe: 8, eng_plastic: 8, polymer_coating: 5 };
+      xp = highTier ? 280 : 210;
+      time = highTier ? 1980 : 1800;
+    }
+    if (g.isMelee) {
+      ings.hide = 4;
+    } else if (g.type === 'Bow') {
+      ings.hemp_stem = 6;
+    } else if (g.type === 'Shotgun') {
+      ings.smokeless_gp = 4;
+    }
+    RECIPES_DB.push({
+      id: g.id,
+      cat: 'weapons',
+      outType: 'weapon',
+      xp,
+      time,
+      desc: `Craft ${g.name}.`,
+      ings,
+    });
+  });
+})();
 
 export interface EditionMeta {
   id: WeaponEdition;
@@ -1044,12 +1114,21 @@ export function getEffectiveWeaponStats(w: OwnedWeapon, manorLv = 1) {
       (engObj.id !== 'None' ? 120 : 0),
   );
 
+  const effectiveRange = w.range
+    ? Math.round(w.range * (1 + (att.sight - 1) * 0.035))
+    : undefined;
+  const effectiveRecoil = w.recoil !== undefined
+    ? Math.max(5, Math.round(w.recoil * (1 - (att.stock - 1) * 0.045)))
+    : undefined;
+
   return {
     perPelletDmg,
     totalDmg,
     effectiveMag,
     effectiveRate,
     effectiveSpread,
+    effectiveRange,
+    effectiveRecoil,
     critChance,
     attackPower,
     gearScore,
@@ -1069,23 +1148,43 @@ export function getManorRequirements(manorLv: number) {
   return { nextLv, reqMastery, reqWood, reqStone, reqIron, reqBlueprint, reqNd };
 }
 
-export function getLoadoutBonuses(loadout?: EquippedLoadout) {
+export function getLoadoutBonuses(
+  loadout?: EquippedLoadout,
+  gearEnhances?: Record<string, number>,
+  gearDurability?: Record<string, number>,
+) {
   const armor = loadout?.armorId ? GEAR_DB.find((g) => g.id === loadout.armorId) : undefined;
   const drone = loadout?.droneId ? GEAR_DB.find((g) => g.id === loadout.droneId) : undefined;
   const pendant = loadout?.pendantId ? GEAR_DB.find((g) => g.id === loadout.pendantId) : undefined;
   const bag = loadout?.bagId ? GEAR_DB.find((g) => g.id === loadout.bagId) : undefined;
   const items = [armor, drone, pendant, bag].filter((x): x is GearItem => Boolean(x));
 
-  const hpBonus = items.reduce((s, x) => s + (x.hpBonus || 0), 0);
-  const armorDef = Math.min(70, items.reduce((s, x) => s + (x.armorDef || 0), 0));
-  const dmgBonusPct = items.reduce((s, x) => s + (x.dmgBonusPct || 0), 0);
-  const critBonus = items.reduce((s, x) => s + (x.critBonus || 0), 0);
+  const enhLv = (g?: GearItem) => (g && gearEnhances ? Math.max(0, Math.min(10, gearEnhances[g.id] || 0)) : 0);
+  const armorDur = armor && gearDurability ? (gearDurability[armor.id] ?? 100) : 100;
+  const armorBrokenMult = armor && armorDur <= 0 ? 0.5 : 1.0;
+
+  const hpBonus = Math.round(
+    items.reduce((s, x) => s + (x.hpBonus || 0) * (1 + enhLv(x) * 0.06), 0),
+  );
+  const rawDef = items.reduce(
+    (s, x) => s + (x.armorDef ? x.armorDef + enhLv(x) * 2 : 0),
+    0,
+  );
+  const armorDef = Math.min(72, Math.round(rawDef * armorBrokenMult));
+  const dmgBonusPct = Math.round(
+    items.reduce((s, x) => s + (x.dmgBonusPct || 0) + (x.slot === 'pendant' ? enhLv(x) : 0), 0),
+  );
+  const critBonus = Math.round(
+    items.reduce((s, x) => s + (x.critBonus || 0) + (x.slot === 'pendant' ? enhLv(x) * 0.6 : 0), 0),
+  );
   const backpackBonus = items.reduce((s, x) => s + (x.backpackBonus || 0), 0);
-  const speedMult = bag?.speedMult || 1;
-  const jumpBonus = bag?.jumpBonus || 0;
+  const speedMult = bag ? +(bag.speedMult ? bag.speedMult + enhLv(bag) * 0.015 : 1).toFixed(3) : 1;
+  const jumpBonus = bag ? (bag.jumpBonus || 0) + enhLv(bag) * 0.12 : 0;
   const hasJetpack = Boolean(bag?.hasJetpack);
-  const droneDps = drone?.droneDps || 0;
-  const droneHealPerTick = drone?.droneHealPerTick || 0;
+  const droneDps = drone?.droneDps ? Math.round(drone.droneDps * (1 + enhLv(drone) * 0.08)) : 0;
+  const droneHealPerTick = drone?.droneHealPerTick
+    ? Math.round(drone.droneHealPerTick * (1 + enhLv(drone) * 0.06))
+    : 0;
   const droneColor = drone?.droneColor || '#38bdf8';
 
   return {
@@ -1095,6 +1194,7 @@ export function getLoadoutBonuses(loadout?: EquippedLoadout) {
     bag,
     hpBonus,
     armorDef,
+    armorDur,
     dmgBonusPct,
     critBonus,
     backpackBonus,
@@ -1267,6 +1367,87 @@ export const OPERATION_CHAPTER = {
         { id: 'upgrade_chip', qty: 2 },
         { id: 'manor_blueprint', qty: 2 },
         { id: 'formula_shard', qty: 10 },
+      ],
+    },
+  ] as OperationStageDef[],
+};
+
+export const OPERATION_FALL_FOREST = {
+  id: 'fall_forest_adventure',
+  title: 'Operation: Fall Forest Adventure',
+  subtitle: '4-Stage Misty Fall Forest Expedition & Boss Hunt (LifeAfter Style)',
+  lore:
+    'Welcome to Fall Forest, the misty timberland filled with towering pines, rushing rivers, and infected scouts. Team up with Aleksey, chop cedar logs, rescue trapped survivors in the fog, clear the logger camp, and defeat the mutated alpha Bear Boss in the deep forest clearing for rare formula shards, titanium, and gold bars.',
+  stages: [
+    {
+      stage: 1,
+      title: 'Stage 1 · Misty River Scout & Logging Trail',
+      radioMsg:
+        'Aleksey: "Watch your step in the fog! Fall Forest infected are swarming the river trail. Clear all 4 Walker scouts to secure the path."',
+      enemies: [{ kind: 'walker', count: 4 }],
+      clearNd: 600,
+      clearGb: 400,
+      clearDrops: [
+        { id: 'wood', qty: 20 },
+        { id: 'resin', qty: 4 },
+        { id: 'pig_iron', qty: 3 },
+        { id: 'formula_shard', qty: 3 },
+      ],
+    },
+    {
+      stage: 2,
+      title: 'Stage 2 · Logger Camp Ambush',
+      radioMsg:
+        'Aleksey: "The abandoned logging camp is overrun by agile Venom Sprinters! Eliminate them before they flank our position."',
+      enemies: [
+        { kind: 'walker', count: 2 },
+        { kind: 'sprinter', count: 4 },
+      ],
+      clearNd: 950,
+      clearGb: 700,
+      clearDrops: [
+        { id: 'mech_material', qty: 5 },
+        { id: 'weapon_part', qty: 3 },
+        { id: 'hemp_stem', qty: 4 },
+        { id: 'med_serum', qty: 3 },
+      ],
+    },
+    {
+      stage: 3,
+      title: 'Stage 3 · Rescue Trapped Survivors at the Cabin',
+      radioMsg:
+        'Aleksey: "Survivors are barricaded in the timber cabin! Armored Riot Infected are trying to bash the doors down—hold the line!"',
+      enemies: [
+        { kind: 'armored', count: 3 },
+        { kind: 'sprinter', count: 3 },
+      ],
+      clearNd: 1400,
+      clearGb: 1100,
+      clearDrops: [
+        { id: 'polymer_coating', qty: 3 },
+        { id: 'film_fabric', qty: 2 },
+        { id: 'steel_pipe', qty: 3 },
+        { id: 'formula_shard', qty: 6 },
+      ],
+    },
+    {
+      stage: 4,
+      title: 'Stage 4 · Boss: Mutated Alpha Bear Overlord',
+      radioMsg:
+        'ALERT: "Massive roar in the canopy! The Mutated Alpha Bear Overlord has emerged from the fog—focus fire on its glowing head core!"',
+      enemies: [
+        { kind: 'boss', count: 1 },
+        { kind: 'sprinter', count: 2 },
+      ],
+      clearNd: 3000,
+      clearGb: 3000,
+      clearDrops: [
+        { id: 'titanium_alloy', qty: 5 },
+        { id: 'carbon_steel', qty: 3 },
+        { id: 'mutant_core', qty: 3 },
+        { id: 'upgrade_chip', qty: 3 },
+        { id: 'manor_blueprint', qty: 2 },
+        { id: 'formula_shard', qty: 12 },
       ],
     },
   ] as OperationStageDef[],

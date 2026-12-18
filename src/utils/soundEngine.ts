@@ -362,6 +362,296 @@ class SoundEngine {
     osc.start(t);
     osc.stop(t + 0.6);
   }
+  // --- Procedural Fall Forest Ambient Soundtrack ---
+  private musicEnabled: boolean = true;
+  private musicRunning: boolean = false;
+  private musicCombatMode: boolean = false;
+  private musicMasterGain: GainNode | null = null;
+  private musicTimer: number | null = null;
+  private windNode: AudioBufferSourceNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private musicStep: number = 0;
+
+  public isMusicPlaying(): boolean {
+    return this.musicRunning && this.musicEnabled;
+  }
+
+  public isMusicEnabled(): boolean {
+    return this.musicEnabled;
+  }
+
+  public setMusicCombatMode(active: boolean) {
+    this.musicCombatMode = active;
+    if (this.windFilter && this.ctx) {
+      this.windFilter.frequency.setTargetAtTime(active ? 540 : 320, this.ctx.currentTime, 0.8);
+    }
+  }
+
+  public startFallForestMusic() {
+    if (!this.enabled || !this.musicEnabled || this.musicRunning) return;
+    this.initCtx();
+    if (!this.ctx) return;
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+
+    const ctx = this.ctx;
+    this.musicRunning = true;
+
+    // Master music bus kept gentle so SFX stay punchy
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.001, ctx.currentTime);
+    master.gain.linearRampToValueAtTime(0.24 * this.volume, ctx.currentTime + 2.4);
+    master.connect(ctx.destination);
+    this.musicMasterGain = master;
+
+    // Soft filtered pink-ish wind bed evoking misty Fall Forest pines
+    const windLen = ctx.sampleRate * 4;
+    const windBuf = ctx.createBuffer(1, windLen, ctx.sampleRate);
+    const wd = windBuf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < windLen; i++) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.03 * white) / 1.03;
+      wd[i] = last * 2.8;
+    }
+    const windSrc = ctx.createBufferSource();
+    windSrc.buffer = windBuf;
+    windSrc.loop = true;
+
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = 'bandpass';
+    windFilter.frequency.setValueAtTime(this.musicCombatMode ? 540 : 320, ctx.currentTime);
+    windFilter.Q.setValueAtTime(0.75, ctx.currentTime);
+
+    const windGain = ctx.createGain();
+    windGain.gain.setValueAtTime(0.18, ctx.currentTime);
+    windSrc.connect(windFilter);
+    windFilter.connect(windGain);
+    windGain.connect(master);
+    windSrc.start();
+    this.windNode = windSrc;
+    this.windFilter = windFilter;
+
+    // Atmospheric chord progression in D minor (Dm - Bb - F - C)
+    const chords: number[][] = [
+      [146.83, 220.0, 261.63, 349.23], // Dm7
+      [116.54, 174.61, 220.0, 293.66], // Bbmaj7
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [130.81, 196.0, 246.94, 293.66], // C6/9
+    ];
+    // Haunting sparse forest melody notes (D minor pentatonic / Dorian)
+    const melodyNotes = [
+      587.33, 0, 523.25, 440.0, 0, 523.25, 349.23, 0,
+      392.0, 0, 440.0, 0, 349.23, 293.66, 0, 0,
+    ];
+
+    const triggerPad = (freqs: number[], dur: number) => {
+      if (!this.ctx || !this.musicMasterGain) return;
+      const now = this.ctx.currentTime;
+      freqs.forEach((f, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const lpf = this.ctx!.createBiquadFilter();
+        const g = this.ctx!.createGain();
+        osc.type = idx === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(this.musicCombatMode && idx === 0 ? f * 0.5 : f, now);
+        lpf.type = 'lowpass';
+        lpf.frequency.setValueAtTime(this.musicCombatMode ? 680 : 480, now);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(idx === 0 ? 0.14 : 0.065, now + 1.2);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(lpf);
+        lpf.connect(g);
+        g.connect(this.musicMasterGain!);
+        osc.start(now);
+        osc.stop(now + dur + 0.15);
+      });
+    };
+
+    const triggerPluck = (freq: number, isBell = false) => {
+      if (!this.ctx || !this.musicMasterGain || freq <= 0) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const lpf = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = isBell ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      lpf.type = 'lowpass';
+      lpf.frequency.setValueAtTime(isBell ? 1800 : 950, now);
+      lpf.frequency.exponentialRampToValueAtTime(220, now + 1.8);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(isBell ? 0.095 : 0.08, now + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + (isBell ? 2.4 : 1.5));
+      osc.connect(lpf);
+      lpf.connect(g);
+      g.connect(this.musicMasterGain);
+      osc.start(now);
+      osc.stop(now + 2.6);
+    };
+
+    const triggerPulseBass = (freq: number) => {
+      if (!this.ctx || !this.musicMasterGain) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq * 0.5, now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.14, now + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+      osc.connect(g);
+      g.connect(this.musicMasterGain);
+      osc.start(now);
+      osc.stop(now + 0.6);
+    };
+
+    const stepLoop = () => {
+      if (!this.musicRunning || !this.ctx || !this.musicMasterGain) return;
+      const bar = Math.floor(this.musicStep / 4) % chords.length;
+      const beatInBar = this.musicStep % 4;
+      const chord = chords[bar];
+
+      if (beatInBar === 0) {
+        triggerPad(chord, 5.4);
+      }
+
+      // Acoustic-style gentle arpeggio
+      const arpNote = chord[(beatInBar + bar) % chord.length] * (beatInBar % 2 === 1 ? 2 : 1);
+      triggerPluck(arpNote, false);
+
+      // Haunting upper piano/bell motif every other beat
+      const mIdx = this.musicStep % melodyNotes.length;
+      if (melodyNotes[mIdx] > 0 && (beatInBar === 0 || beatInBar === 2)) {
+        triggerPluck(melodyNotes[mIdx], true);
+      }
+
+      // Subtle heartbeat tension bass during Operations or Horde waves
+      if (this.musicCombatMode && (beatInBar === 0 || beatInBar === 2)) {
+        triggerPulseBass(chord[0]);
+      }
+
+      this.musicStep++;
+      const intervalMs = this.musicCombatMode ? 680 : 1080;
+      this.musicTimer = window.setTimeout(stepLoop, intervalMs);
+    };
+
+    stepLoop();
+  }
+
+  public stopMusic() {
+    this.musicRunning = false;
+    if (this.musicTimer !== null) {
+      clearTimeout(this.musicTimer);
+      this.musicTimer = null;
+    }
+    try {
+      this.windNode?.stop();
+    } catch {
+      // ignore if already stopped
+    }
+    this.windNode = null;
+    this.windFilter = null;
+    if (this.musicMasterGain && this.ctx) {
+      try {
+        const g = this.musicMasterGain;
+        g.gain.cancelScheduledValues(this.ctx.currentTime);
+        g.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.2);
+        window.setTimeout(() => {
+          try {
+            g.disconnect();
+          } catch {
+            // ignore
+          }
+        }, 450);
+      } catch {
+        // ignore
+      }
+    }
+    this.musicMasterGain = null;
+  }
+
+  public toggleMusic(): boolean {
+    if (this.musicEnabled && this.musicRunning) {
+      this.musicEnabled = false;
+      this.stopMusic();
+      return false;
+    }
+    this.musicEnabled = true;
+    this.startFallForestMusic();
+    return true;
+  }
+
+  public playWeaponSwitch() {
+    if (!this.enabled) return;
+    this.initCtx();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, t);
+    osc.frequency.exponentialRampToValueAtTime(520, t + 0.08);
+    g.gain.setValueAtTime(0.14 * this.volume, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.12);
+  }
+
+  public playFireModeClick() {
+    if (!this.enabled) return;
+    this.initCtx();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1450, t);
+    osc.frequency.exponentialRampToValueAtTime(850, t + 0.035);
+    g.gain.setValueAtTime(0.11 * this.volume, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.045);
+  }
+
+  public playDryFire() {
+    if (!this.enabled) return;
+    this.initCtx();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(920, t);
+    osc.frequency.exponentialRampToValueAtTime(320, t + 0.03);
+    g.gain.setValueAtTime(0.12 * this.volume, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.04);
+  }
+
+  public playReloadComplete() {
+    if (!this.enabled) return;
+    this.initCtx();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(620, t);
+    osc.frequency.setValueAtTime(1180, t + 0.045);
+    g.gain.setValueAtTime(0.18 * this.volume, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.15);
+  }
 }
 
 export const soundEngine = new SoundEngine();

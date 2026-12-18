@@ -5,6 +5,7 @@ import {
   getManorRequirements,
   getSurvivorRankTitle,
 } from '../data/gameData';
+import { PROGRESSION_UNLOCKS } from '../data/fallForestData';
 import { SurvivorProfile } from '../types/game';
 import { LocalTestSaveSlot } from '../utils/localDb';
 
@@ -309,6 +310,48 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     <p className="text-[11px] text-slate-400 pt-2 border-t border-slate-800/80">
                       {m.source}
                     </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Progression & Unlock Milestones */}
+          <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="text-sm font-bold text-slate-100">
+              Progression &amp; Unlock Milestones
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {PROGRESSION_UNLOCKS.map((m) => {
+                const currentLv =
+                  m.track === 'gather'
+                    ? profile.gatherLv
+                    : m.track === 'craft'
+                    ? profile.craftLv
+                    : m.track === 'combat'
+                    ? profile.combatLv
+                    : profile.manorLv;
+                const unlocked = currentLv >= m.reqLv;
+                return (
+                  <div
+                    key={m.id}
+                    className={`rounded-lg border px-3 py-2 flex items-start justify-between gap-2 ${
+                      unlocked
+                        ? 'bg-emerald-950/25 border-emerald-700/50'
+                        : 'bg-slate-950 border-slate-800'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-100 truncate">{m.title}</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">{m.rewardText}</div>
+                    </div>
+                    <span
+                      className={`text-[10px] font-mono-num font-bold shrink-0 ${
+                        unlocked ? 'text-emerald-400' : 'text-amber-400'
+                      }`}
+                    >
+                      {unlocked ? 'UNLOCKED' : m.reqLabel}
+                    </span>
                   </div>
                 );
               })}

@@ -58,6 +58,37 @@ export type EnergizeType =
   | 'Heraldic'
   | 'Chaos';
 
+export type FiringMode = 'semi' | 'burst' | 'auto' | 'melee' | 'tool';
+
+export type AmmoType =
+  | 'light_9mm'
+  | 'rifle_556'
+  | 'heavy_762'
+  | 'buckshot_12g'
+  | 'sniper_magnum'
+  | 'arrow_bolt'
+  | 'fuel_cell'
+  | 'explosive_shell'
+  | 'energy_cell'
+  | 'none';
+
+export type StatSource = 'verified' | 'prototype';
+
+export interface WeaponDetailedStats {
+  range: number; // effective range in meters
+  accuracy: number; // 0 - 100 precision index
+  recoil: number; // 0 - 100 recoil kick index
+  reloadTime: number; // seconds
+  durabilityMax: number; // max durability points
+  ammoType: AmmoType;
+  ammoLabel: string;
+  firingModes: FiringMode[];
+  defaultMode: FiringMode;
+  adsFov: number; // camera FOV while aiming down sights
+  statSource: StatSource; // 'verified' LifeAfter reference vs 'prototype' estimate
+  category: string;
+}
+
 export interface WeaponAttachments {
   muzzle: number; // Lv.1 - Lv.10
   stock: number; // Lv.1 - Lv.10
@@ -77,6 +108,14 @@ export interface GunItem {
   mag?: number;
   rate?: number;
   spread?: number;
+  range?: number;
+  accuracy?: number;
+  recoil?: number;
+  reloadTime?: number;
+  durabilityMax?: number;
+  ammoType?: AmmoType;
+  firingModes?: FiringMode[];
+  statSource?: StatSource;
   color?: number;
   isMelee?: boolean;
   desc: string;
@@ -94,6 +133,12 @@ export interface OwnedWeapon {
   pellets?: number;
   rate?: number;
   spread?: number;
+  range?: number;
+  reloadTime?: number;
+  recoil?: number;
+  durabilityMax?: number;
+  ammoType?: AmmoType;
+  firingMode?: FiringMode;
   color: number;
   isMelee?: boolean;
   stars: number; // 1 - 5
@@ -246,6 +291,8 @@ export interface HordeSummary {
   reason: 'core_destroyed' | 'player_down' | 'retreated';
 }
 
+export type OperationDifficulty = 'normal' | 'hard' | 'nightmare';
+
 export interface PlayerState {
   nd: number;
   gb: number;
@@ -256,4 +303,6 @@ export interface PlayerState {
   equippedIdx: number;
   ownedGearIds?: string[];
   equippedLoadout?: EquippedLoadout;
+  gearEnhances?: Record<string, number>;
+  gearDurability?: Record<string, number>;
 }

@@ -11,6 +11,11 @@ export interface ProceduralTextureSet {
   sandMap: THREE.CanvasTexture;
   oceanBump: THREE.CanvasTexture;
   crateHazardMap: THREE.CanvasTexture;
+  dirtRoadMap: THREE.CanvasTexture;
+  autumnGrassMap: THREE.CanvasTexture;
+  logWallMap: THREE.CanvasTexture;
+  roofShingleMap: THREE.CanvasTexture;
+  concreteMap: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -209,6 +214,132 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextureSe
   }
   const crateHazardMap = finalizeTexture(hzC, true, maxAnisotropy, 2, 1);
 
+  // 10) Damp Fall Forest Dirt Road with pebbles & wheel ruts
+  const [drC, drCtx] = makeCanvas(256, 256);
+  drCtx.fillStyle = '#6f5438';
+  drCtx.fillRect(0, 0, 256, 256);
+  for (let x = 0; x < 256; x += 2) {
+    const rut =
+      Math.exp(-Math.pow((x - 74) / 26, 2)) + Math.exp(-Math.pow((x - 182) / 26, 2));
+    if (rut > 0.08) {
+      drCtx.fillStyle = `rgba(54, 38, 22, ${(rut * 0.36).toFixed(2)})`;
+      drCtx.fillRect(x, 0, 2, 256);
+    }
+  }
+  for (let i = 0; i < 1500; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const sz = 1 + Math.random() * 4;
+    const light = Math.random() > 0.55;
+    drCtx.fillStyle = light
+      ? `rgba(${132 + Math.floor(Math.random() * 35)}, ${104 + Math.floor(Math.random() * 26)}, ${72 + Math.floor(Math.random() * 20)}, 0.44)`
+      : `rgba(${62 + Math.floor(Math.random() * 28)}, ${46 + Math.floor(Math.random() * 20)}, ${28 + Math.floor(Math.random() * 16)}, 0.46)`;
+    drCtx.fillRect(x, y, sz, sz);
+  }
+  const dirtRoadMap = finalizeTexture(drC, true, maxAnisotropy, 1, 6);
+
+  // 11) Autumn Forest Floor Grass & Fallen Leaves (subtle neutral overlay for vertex colors)
+  const [agC, agCtx] = makeCanvas(256, 256);
+  agCtx.fillStyle = '#d4d8c8';
+  agCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2200; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const roll = Math.random();
+    if (roll < 0.78) {
+      const g = 180 + Math.floor(Math.random() * 56);
+      agCtx.fillStyle = `rgba(${g - 14}, ${g}, ${g - 24}, 0.48)`;
+      agCtx.fillRect(x, y, 2 + Math.random() * 3, 2 + Math.random() * 4);
+    } else {
+      // Subtle fallen ochre/russet specks
+      agCtx.fillStyle =
+        roll < 0.9 ? 'rgba(204, 152, 92, 0.34)' : 'rgba(164, 108, 72, 0.3)';
+      agCtx.fillRect(x, y, 2 + Math.random() * 3, 1.5 + Math.random() * 2);
+    }
+  }
+  const autumnGrassMap = finalizeTexture(agC, true, maxAnisotropy, 18, 18);
+
+  // 12) Weathered Timber Cabin Logs (stacked horizontal rounds with chinking)
+  const [lwC, lwCtx] = makeCanvas(256, 256);
+  const logRows = 8;
+  const rowH = 256 / logRows;
+  for (let r = 0; r < logRows; r++) {
+    const y0 = r * rowH;
+    const g = lwCtx.createLinearGradient(0, y0, 0, y0 + rowH);
+    const toneShift = ((r * 37) % 24) - 12;
+    g.addColorStop(0, `rgb(${64 + toneShift},${42 + Math.floor(toneShift * 0.6)},${24})`);
+    g.addColorStop(0.28, `rgb(${128 + toneShift},${84 + Math.floor(toneShift * 0.6)},${48})`);
+    g.addColorStop(0.55, `rgb(${142 + toneShift},${94 + Math.floor(toneShift * 0.6)},${54})`);
+    g.addColorStop(0.88, `rgb(${78 + toneShift},${50 + Math.floor(toneShift * 0.6)},${28})`);
+    g.addColorStop(1, '#26180c');
+    lwCtx.fillStyle = g;
+    lwCtx.fillRect(0, y0, 256, rowH);
+    // Horizontal grain & cracks
+    for (let s = 0; s < 14; s++) {
+      lwCtx.fillStyle =
+        Math.random() > 0.45 ? 'rgba(32, 18, 8, 0.25)' : 'rgba(186, 136, 86, 0.16)';
+      lwCtx.fillRect(Math.random() * 200, y0 + 3 + Math.random() * (rowH - 6), 36 + Math.random() * 64, 1.5);
+    }
+  }
+  const logWallMap = finalizeTexture(lwC, true, maxAnisotropy, 2, 1);
+
+  // 13) Mossy Cabin Roof Shingles
+  const [rsC, rsCtx] = makeCanvas(256, 256);
+  rsCtx.fillStyle = '#3c312b';
+  rsCtx.fillRect(0, 0, 256, 256);
+  const shRows = 12;
+  const shH = 256 / shRows;
+  for (let r = 0; r < shRows; r++) {
+    const y0 = r * shH;
+    const offset = (r % 2) * 16;
+    for (let x = -16; x < 272; x += 32) {
+      const shade = 54 + Math.floor(Math.random() * 34);
+      rsCtx.fillStyle = `rgb(${shade + 12}, ${shade + 2}, ${shade - 4})`;
+      rsCtx.fillRect(x + offset + 1, y0 + 1, 30, shH - 2);
+      if (Math.random() < 0.22) {
+        rsCtx.fillStyle = 'rgba(74, 102, 48, 0.36)';
+        rsCtx.fillRect(x + offset + 2, y0 + 2, 12 + Math.random() * 14, shH * 0.65);
+      }
+      rsCtx.fillStyle = 'rgba(18, 14, 12, 0.55)';
+      rsCtx.fillRect(x + offset, y0 + shH - 2, 32, 2);
+    }
+  }
+  const roofShingleMap = finalizeTexture(rsC, true, maxAnisotropy, 2, 2);
+
+  // 14) Weathered Cracked Concrete (for Broken Bridge)
+  const [cnC, cnCtx] = makeCanvas(256, 256);
+  cnCtx.fillStyle = '#8b9094';
+  cnCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1200; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const s = 2 + Math.random() * 12;
+    const v = 104 + Math.floor(Math.random() * 64);
+    cnCtx.fillStyle = `rgba(${v}, ${v + 2}, ${v + 1}, 0.34)`;
+    cnCtx.fillRect(x, y, s, s * 0.8);
+  }
+  // Damp moss streaks near joints
+  for (let i = 0; i < 24; i++) {
+    cnCtx.fillStyle = 'rgba(62, 78, 46, 0.26)';
+    cnCtx.fillRect(Math.random() * 256, Math.random() * 256, 6 + Math.random() * 14, 18 + Math.random() * 38);
+  }
+  // Fracture lines
+  for (let c = 0; c < 14; c++) {
+    cnCtx.strokeStyle = 'rgba(28, 30, 32, 0.58)';
+    cnCtx.lineWidth = 1.2 + Math.random() * 1.4;
+    cnCtx.beginPath();
+    let cx = Math.random() * 256;
+    let cy = Math.random() * 256;
+    cnCtx.moveTo(cx, cy);
+    for (let s = 0; s < 5; s++) {
+      cx += (Math.random() - 0.5) * 44;
+      cy += (Math.random() - 0.5) * 44;
+      cnCtx.lineTo(cx, cy);
+    }
+    cnCtx.stroke();
+  }
+  const concreteMap = finalizeTexture(cnC, true, maxAnisotropy, 2, 2);
+
   const all = [
     gunmetalMap,
     gunmetalBump,
@@ -220,6 +351,11 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextureSe
     sandMap,
     oceanBump,
     crateHazardMap,
+    dirtRoadMap,
+    autumnGrassMap,
+    logWallMap,
+    roofShingleMap,
+    concreteMap,
   ];
 
   return {
@@ -233,6 +369,11 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextureSe
     sandMap,
     oceanBump,
     crateHazardMap,
+    dirtRoadMap,
+    autumnGrassMap,
+    logWallMap,
+    roofShingleMap,
+    concreteMap,
     dispose: () => {
       all.forEach((t) => t.dispose());
     },

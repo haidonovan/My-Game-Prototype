@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Volume2, VolumeX } from 'lucide-react';
 import { BackpackModal } from './components/BackpackModal';
 import { HordeModal } from './components/HordeModal';
 import { IslandCanvas } from './components/IslandCanvas';
@@ -17,6 +17,7 @@ import {
   GUNS_DB,
   MUTATION_CORES,
   OPERATION_CHAPTER,
+  OPERATION_FALL_FOREST,
   RESOURCES_DB,
   ZOMBIE_STATS,
   generateHordeWave,
@@ -26,13 +27,23 @@ import {
   getManorRequirements,
 } from './data/gameData';
 import {
+  GATHER_NODE_DEFS,
+  GatherNodeKind,
+  OPERATION_DIFFICULTIES,
+  WILDLIFE_STATS,
+  WildlifeKind,
+  rollGatherDrops,
+} from './data/fallForestData';
+import {
   EnergizeType,
+  FiringMode,
   GearItem,
   GearSlot,
   HordeHudState,
   HordeSummary,
   ModalType,
   MutationCore,
+  OperationDifficulty,
   OperationHudState,
   OperationLootSummary,
   OwnedWeapon,
@@ -42,6 +53,8 @@ import {
   WeaponEdition,
   ZombieKind,
 } from './types/game';
+import { getWeaponFullStats } from './data/weaponCatalogue';
+import { soundEngine } from './utils/soundEngine';
 import {
   playBuySound,
   playCraftClank,
@@ -215,17 +228,30 @@ export default function App() {
   const [promptText, setPromptText] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [showControls, setShowControls] = useState(true);
+  const [musicOn, setMusicOn] = useState(true);
+  const [firingMode, setFiringMode] = useState<FiringMode>('auto');
+  const [reloadProgress, setReloadProgress] = useState<number | null>(null);
+  const [isAds, setIsAds] = useState(false);
 
   const [isCrafting, setIsCrafting] = useState(false);
   const [craftProgress, setCraftProgress] = useState(0);
   const [craftingLabel, setCraftingLabel] = useState('');
 
-  const gearBonuses = getLoadoutBonuses(player.equippedLoadout);
+  const gearBonuses = getLoadoutBonuses(
+    player.equippedLoadout,
+    player.gearEnhances,
+    player.gearDurability,
+  );
   const gearDmgMult = 1 + gearBonuses.dmgBonusPct / 100;
   const maxHp = 100 + player.profile.manorLv * 35 + player.profile.gatherLv * 5 + gearBonuses.hpBonus;
   const coreMaxHp = 400 + player.profile.manorLv * 80;
 
   const [operationStage, setOperationStage] = useState<number | null>(null);
+  const [operationChapterId, setOperationChapterId] = useState<string>('fall_forest_adventure');
+  const [operationDifficulty, setOperationDifficulty] = useState<OperationDifficulty>('normal');
+  const [chestsOpenedIds, setChestsOpenedIds] = useState<string[]>([]);
+  const [forestGatheredCount, setForestGatheredCount] = useState<number>(0);
+  const [extractReady, setExtractReady] = useState<boolean>(false);
   const [operationHud, setOperationHud] = useState<OperationHudState | null>(null);
   const [playerHp, setPlayerHp] = useState<number>(maxHp);
   const [operationSummary, setOperationSummary] = useState<OperationLootSummary | null>(null);
@@ -490,6 +516,67 @@ export default function App() {
     [addToast],
   );
 
+  const handleGatherNode = useCallback(
+    (kind: GatherNodeKind, depleted: boolean) => {
+      const def = GATHER_NODE_DEFS[kind];
+      const currLv = playerRef.current.profile.gatherLv;
+      if (currLv < def.reqGatherLv) {
+        addToast(`Requires Gather Mastery Lv.${def.reqGatherLv} for ${def.name}`);
+        return;
+      }
+      const { items, xp } = rollGatherDrops(kind, currLv, depleted);
+      let leveled = 0;
+      let totalQty = 0;
+      setPlayer((prev) => {
+        const nextInv = { ...prev.inventory };
+        items.forEach((it) => {
+          nextInv[it.id] = (nextInv[it.id] || 0) + it.qty;
+          totalQty += it.qty;
+        });
+        const gRes = applyMasteryXp(prev.profile.gatherLv, prev.profile.gatherXp, xp);
+        if (gRes.leveledUp) leveled = gRes.lv;
+        return {
+          ...prev,
+          inventory: nextInv,
+          profile: {
+            ...prev.profile,
+            gatherLv: gRes.lv,
+            gatherXp: gRes.xp,
+            totalGathered: prev.profile.totalGathered + totalQty,
+          },
+        };
+      });
+      setForestGatheredCount((c) => c + 1);
+      const summary = items.map((it) => `+${it.qty} ${getItemDisplayName(it.id)}`).join(', ');
+      addToast(`${summary} · +${xp} Gather EXP`);
+      if (depleted) addToast(`${def.name} depleted (respawning in ${Math.round(def.respawnMs / 1000)}s)`);
+      if (leveled > 0) addToast(`Gather Mastery leveled up to Lv.${leveled}`);
+    },
+    [addToast],
+  );
+
+  const handleWildlifeKilled = useCallback(
+    (kind: WildlifeKind) => {
+      const def = WILDLIFE_STATS[kind];
+      let leveled = 0;
+      setPlayer((prev) => {
+        const cRes = applyMasteryXp(prev.profile.combatLv, prev.profile.combatXp, def.xp);
+        if (cRes.leveledUp) leveled = cRes.lv;
+        return {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            combatLv: cRes.lv,
+            combatXp: cRes.xp,
+          },
+        };
+      });
+      addToast(`Hunted ${def.name} · +${def.xp} Combat EXP (Loot crate dropped!)`);
+      if (leveled > 0) addToast(`Combat Mastery leveled up to Lv.${leveled}`);
+    },
+    [addToast],
+  );
+
   const handleHitTarget = useCallback(
     (rawDamage: number, isCrit: boolean, isHeadshot: boolean) => {
       const combatBonusMult = 1 + playerRef.current.profile.combatLv * 0.02;
@@ -519,11 +606,14 @@ export default function App() {
   );
 
   // --- STORY AREA OPERATION HANDLERS ---
-  const handleStartOperation = useCallback(() => {
+  const handleStartOperation = useCallback((chapterId?: string) => {
     if (hordeWaveRef.current !== null || hordeCountdownTimerRef.current !== null) {
       addToast('Finish or retreat from Horde Defense before deploying on an Area Operation');
       return;
     }
+    const chId = chapterId || operationChapterId;
+    if (chapterId) setOperationChapterId(chapterId);
+
     if (stageTimerRef.current !== null) {
       window.clearTimeout(stageTimerRef.current);
       stageTimerRef.current = null;
@@ -537,12 +627,14 @@ export default function App() {
       victory: false,
     };
     setOperationSummary(null);
+    setExtractReady(false);
     setPlayerHp(maxHpRef.current);
     setOperationStage(1);
     setActiveModal(null);
     playCraftDone();
-    addToast('Deployed: Operation Black Mire Signal — Stage 1!');
-  }, [addToast]);
+    const ch = chId === 'fall_forest_adventure' ? OPERATION_FALL_FOREST : OPERATION_CHAPTER;
+    addToast(`Deployed: ${ch.title} — Stage 1!`);
+  }, [addToast, operationChapterId]);
 
   const handleAbortOperation = useCallback(() => {
     if (stageTimerRef.current !== null) {
@@ -550,6 +642,7 @@ export default function App() {
       stageTimerRef.current = null;
     }
     setOperationStage(null);
+    setExtractReady(false);
     setOperationHud(null);
     setPlayerHp(maxHpRef.current);
     setOperationSummary({
@@ -559,6 +652,50 @@ export default function App() {
     });
     addToast('Evacuated to Camp — field loot secured!');
   }, [addToast]);
+
+  const handleExtractOperation = useCallback(() => {
+    if (!extractReady) return;
+    const rewardMult = OPERATION_DIFFICULTIES[operationDifficulty].rewardMult;
+    const bonusNd = Math.round(800 * rewardMult);
+    const bonusGb = Math.round(650 * rewardMult);
+    const bonusItems = [
+      { id: 'formula_shard', qty: 4 },
+      { id: 'titanium_alloy', qty: 2 },
+    ];
+    runLootRef.current.ndEarned += bonusNd;
+    runLootRef.current.gbEarned += bonusGb;
+    bonusItems.forEach((b) => {
+      runLootRef.current.items[b.id] = (runLootRef.current.items[b.id] || 0) + b.qty;
+    });
+    setPlayer((prev) => {
+      const nextInv = { ...prev.inventory };
+      bonusItems.forEach((b) => {
+        nextInv[b.id] = (nextInv[b.id] || 0) + b.qty;
+      });
+      return {
+        ...prev,
+        nd: prev.nd + bonusNd,
+        gb: prev.gb + bonusGb,
+        inventory: nextInv,
+        profile: {
+          ...prev.profile,
+          operationsCleared: (prev.profile.operationsCleared || 0) + 1,
+        },
+      };
+    });
+    setExtractReady(false);
+    setOperationStage(null);
+    setOperationHud(null);
+    setPlayerHp(maxHpRef.current);
+    setOperationSummary({
+      ...runLootRef.current,
+      items: { ...runLootRef.current.items },
+      victory: true,
+    });
+    setActiveModal('operation');
+    playCraftDone();
+    addToast(`Helicopter Extracted! Bonus: +${bonusNd} ND, +${bonusGb} GB, +4 Formula Shards, +2 Titanium Alloy!`);
+  }, [addToast, extractReady]);
 
   const handleHitZombie = useCallback(
     (damage: number, isCrit: boolean, isHeadshot: boolean) => {
@@ -655,16 +792,21 @@ export default function App() {
 
   const handleStageCleared = useCallback(
     (clearedStage: number) => {
-      const stDef = OPERATION_CHAPTER.stages.find((s) => s.stage === clearedStage);
+      const activeCh = operationChapterId === 'fall_forest_adventure' ? OPERATION_FALL_FOREST : OPERATION_CHAPTER;
+      const stDef = activeCh.stages.find((s) => s.stage === clearedStage);
       if (!stDef) return;
 
-      runLootRef.current.ndEarned += stDef.clearNd;
-      runLootRef.current.gbEarned += stDef.clearGb;
+      const rewardMult = OPERATION_DIFFICULTIES[operationDifficulty].rewardMult;
+      const stageNd = Math.round(stDef.clearNd * rewardMult);
+      const stageGb = Math.round(stDef.clearGb * rewardMult);
+
+      runLootRef.current.ndEarned += stageNd;
+      runLootRef.current.gbEarned += stageGb;
       stDef.clearDrops.forEach((d) => {
         runLootRef.current.items[d.id] = (runLootRef.current.items[d.id] || 0) + d.qty;
       });
 
-      const isFinal = clearedStage >= OPERATION_CHAPTER.stages.length;
+      const isFinal = clearedStage >= activeCh.stages.length;
 
       setPlayer((prev) => {
         const nextInv = { ...prev.inventory };
@@ -678,8 +820,8 @@ export default function App() {
         );
         return {
           ...prev,
-          nd: prev.nd + stDef.clearNd,
-          gb: prev.gb + stDef.clearGb,
+          nd: prev.nd + stageNd,
+          gb: prev.gb + stageGb,
           inventory: nextInv,
           profile: {
             ...prev.profile,
@@ -695,32 +837,40 @@ export default function App() {
       playCraftDone();
 
       if (isFinal) {
-        setOperationStage(null);
-        setOperationHud(null);
-        setPlayerHp(maxHpRef.current);
-        setOperationSummary({
-          ...runLootRef.current,
-          items: { ...runLootRef.current.items },
-          victory: true,
-        });
-        setActiveModal('operation');
-        addToast('Operation Cleared! Bio-Vault rewards unlocked!');
+        if (operationChapterId === 'fall_forest_adventure') {
+          setOperationStage(null);
+          setOperationHud(null);
+          setExtractReady(true);
+          setPlayerHp(maxHpRef.current);
+          addToast('Alpha Bear defeated! Run to the green Helicopter Extraction Beacon on the Helipad [E]!');
+        } else {
+          setOperationStage(null);
+          setOperationHud(null);
+          setPlayerHp(maxHpRef.current);
+          setOperationSummary({
+            ...runLootRef.current,
+            items: { ...runLootRef.current.items },
+            victory: true,
+          });
+          setActiveModal('operation');
+          addToast('Operation Cleared! Rewards unlocked!');
+        }
       } else {
         const nextStage = clearedStage + 1;
         setPlayerHp((hp) => Math.min(maxHpRef.current, hp + Math.round(maxHpRef.current * 0.25)));
         addToast(
-          `Stage ${clearedStage} Cleared (+${stDef.clearNd} ND, +${stDef.clearGb} GB)! Advancing to Stage ${nextStage}...`,
+          `Stage ${clearedStage} Cleared (+${stageNd} ND, +${stageGb} GB)! Advancing to Stage ${nextStage}...`,
         );
         if (stageTimerRef.current !== null) window.clearTimeout(stageTimerRef.current);
         stageTimerRef.current = window.setTimeout(() => {
           stageTimerRef.current = null;
           setOperationStage(nextStage);
-          const nextDef = OPERATION_CHAPTER.stages.find((s) => s.stage === nextStage);
+          const nextDef = activeCh.stages.find((s) => s.stage === nextStage);
           if (nextDef) addToast(nextDef.title);
         }, 1200);
       }
     },
-    [addToast],
+    [addToast, operationChapterId, operationDifficulty],
   );
 
   // --- HORDE OUTPOST DEFENSE HANDLERS ---
@@ -932,6 +1082,21 @@ export default function App() {
         1,
         Math.round(dmg * (1 - gearBonusesRef.current.armorDef / 100)),
       );
+      const armorId = playerRef.current.equippedLoadout?.armorId;
+      if (armorId) {
+        const wear = Math.max(0.4, 0.8 - playerRef.current.profile.craftLv * 0.04);
+        setPlayer((prev) => {
+          const prevDur = prev.gearDurability?.[armorId] ?? 100;
+          if (prevDur <= 0) return prev;
+          return {
+            ...prev,
+            gearDurability: {
+              ...(prev.gearDurability || {}),
+              [armorId]: Math.max(0, Number((prevDur - wear).toFixed(1))),
+            },
+          };
+        });
+      }
       setPlayerHp((prev) => {
         const next = prev - mitigatedDmg;
         if (next <= 0) {
@@ -1014,7 +1179,9 @@ export default function App() {
       addToast('Out of ammo — press [R] to reload');
       return false;
     }
-    const durWear = Math.max(0.2, 0.5 - curr.profile.craftLv * 0.015);
+    const durMax = getWeaponFullStats(w).durabilityMax || 120;
+    const baseWear = Math.max(0.18, 0.52 - curr.profile.craftLv * 0.015);
+    const durWear = +(baseWear * (120 / durMax)).toFixed(2);
     setPlayer((prev) => {
       const cRes = applyMasteryXp(prev.profile.combatLv, prev.profile.combatXp, 2);
       const nextWeapons = prev.ownedWeapons.map((item, idx) =>
@@ -1089,6 +1256,119 @@ export default function App() {
       });
       playBuySound();
       addToast(`Equipped ${gear.name}`);
+    },
+    [addToast],
+  );
+
+  const handleEnhanceGear = useCallback(
+    (gear: GearItem) => {
+      const curr = playerRef.current;
+      const enh = curr.gearEnhances?.[gear.id] || 0;
+      if (enh >= 10) {
+        addToast(`${gear.name} is already at max enhancement (+10)!`);
+        return;
+      }
+      const matId = gear.slot === 'armor' ? 'armor_material' : 'mech_material';
+      const ndCost = (enh + 1) * 180;
+      if ((curr.inventory[matId] || 0) < 1) {
+        addToast(`Need 1 ${getItemDisplayName(matId)} to enhance ${gear.name}`);
+        return;
+      }
+      if (curr.nd < ndCost) {
+        addToast(`Need ${ndCost.toLocaleString()} ND to enhance ${gear.name}`);
+        return;
+      }
+      let leveled = 0;
+      setPlayer((prev) => {
+        const cRes = applyMasteryXp(prev.profile.craftLv, prev.profile.craftXp, 20);
+        if (cRes.leveledUp) leveled = cRes.lv;
+        return {
+          ...prev,
+          nd: prev.nd - ndCost,
+          inventory: {
+            ...prev.inventory,
+            [matId]: Math.max(0, (prev.inventory[matId] || 0) - 1),
+          },
+          gearEnhances: {
+            ...(prev.gearEnhances || {}),
+            [gear.id]: enh + 1,
+          },
+          profile: {
+            ...prev.profile,
+            craftLv: cRes.lv,
+            craftXp: cRes.xp,
+          },
+        };
+      });
+      playCraftDone();
+      addToast(`Enhanced ${gear.name} to +${enh + 1}! (+20 Craft EXP)`);
+      if (leveled > 0) addToast(`Craft Mastery leveled up to Lv.${leveled}`);
+    },
+    [addToast],
+  );
+
+  const handleRepairGear = useCallback(
+    (gear: GearItem) => {
+      const curr = playerRef.current;
+      const dur = curr.gearDurability?.[gear.id] ?? 100;
+      if (dur >= 100) {
+        addToast(`${gear.name} is already at 100% durability`);
+        return;
+      }
+      if ((curr.inventory.armor_material || 0) >= 1) {
+        setPlayer((prev) => ({
+          ...prev,
+          inventory: {
+            ...prev.inventory,
+            armor_material: Math.max(0, (prev.inventory.armor_material || 0) - 1),
+          },
+          gearDurability: {
+            ...(prev.gearDurability || {}),
+            [gear.id]: 100,
+          },
+        }));
+        playCraftDone();
+        addToast(`Repaired ${gear.name} to 100% (-1 Armor Material)`);
+        return;
+      }
+      if (curr.nd >= 200) {
+        setPlayer((prev) => ({
+          ...prev,
+          nd: prev.nd - 200,
+          gearDurability: {
+            ...(prev.gearDurability || {}),
+            [gear.id]: 100,
+          },
+        }));
+        playCraftDone();
+        addToast(`Repaired ${gear.name} to 100% (-200 ND)`);
+        return;
+      }
+      addToast('Need 1 Armor Material or 200 ND to repair armor');
+    },
+    [addToast],
+  );
+
+  const handleChestOpened = useCallback(
+    (chestId: string) => {
+      setChestsOpenedIds((prev) => {
+        if (prev.includes(chestId)) return prev;
+        const next = [...prev, chestId];
+        if (next.length === 4) {
+          setPlayer((p) => ({
+            ...p,
+            nd: p.nd + 1000,
+            gb: p.gb + 800,
+            inventory: {
+              ...p.inventory,
+              formula_shard: (p.inventory.formula_shard || 0) + 6,
+            },
+          }));
+          playCraftDone();
+          addToast('All 4 Fall Forest Chests Found! Explorer Bonus: +1000 ND, +800 GB, +6 Formula Shards!');
+        }
+        return next;
+      });
     },
     [addToast],
   );
@@ -1207,6 +1487,12 @@ export default function App() {
         pellets: item.pellets,
         rate: item.rate,
         spread: item.spread,
+        range: getWeaponFullStats(item.id).range,
+        recoil: getWeaponFullStats(item.id).recoil,
+        reloadTime: getWeaponFullStats(item.id).reloadTime,
+        durabilityMax: getWeaponFullStats(item.id).durabilityMax,
+        ammoType: getWeaponFullStats(item.id).ammoType,
+        firingMode: getWeaponFullStats(item.id).defaultMode,
         color: item.color || 0x334155,
         isMelee: item.isMelee,
         stars: 1,
@@ -1393,6 +1679,12 @@ export default function App() {
                   pellets: gunData.pellets,
                   rate: gunData.rate,
                   spread: gunData.spread,
+                  range: getWeaponFullStats(gunData.id).range,
+                  recoil: getWeaponFullStats(gunData.id).recoil,
+                  reloadTime: getWeaponFullStats(gunData.id).reloadTime,
+                  durabilityMax: getWeaponFullStats(gunData.id).durabilityMax,
+                  ammoType: getWeaponFullStats(gunData.id).ammoType,
+                  firingMode: getWeaponFullStats(gunData.id).defaultMode,
                   color: gunData.color || 0x334155,
                   isMelee: gunData.isMelee,
                   stars: 1,
@@ -1953,7 +2245,11 @@ export default function App() {
       100 +
       hydrated.profile.manorLv * 35 +
       hydrated.profile.gatherLv * 5 +
-      getLoadoutBonuses(hydrated.equippedLoadout).hpBonus;
+      getLoadoutBonuses(
+        hydrated.equippedLoadout,
+        hydrated.gearEnhances,
+        hydrated.gearDurability,
+      ).hpBonus;
     const loadedCoreHp = 400 + hydrated.profile.manorLv * 80;
     setPlayerHp(loadedMaxHp);
     setCoreHp(loadedCoreHp);
@@ -2027,6 +2323,8 @@ export default function App() {
         modalOpen={activeModal !== null}
         reserveAmmo={player.reserveAmmo}
         operationStage={operationStage}
+        operationChapterId={operationChapterId}
+        operationDifficulty={operationDifficulty}
         operationsCleared={player.profile.operationsCleared || 0}
         hordeWave={hordeWave}
         coreHpRatio={coreHpRatio}
@@ -2057,15 +2355,33 @@ export default function App() {
         onCloseModals={() => setActiveModal(null)}
         onReload={handleReload}
         onSelectSlot={handleSelectSlot}
+        onFiringModeChange={setFiringMode}
+        onReloadProgress={setReloadProgress}
+        onAdsChange={setIsAds}
+        onGatherNode={handleGatherNode}
+        onWildlifeKilled={handleWildlifeKilled}
+        extractReady={extractReady}
+        onExtractOperation={handleExtractOperation}
+        onChestOpened={handleChestOpened}
         onToast={addToast}
         onPromptChange={setPromptText}
       />
 
-      {/* Center Crosshair */}
+      {/* Center Crosshair + ADS tightening + Reload Bar */}
       {!activeModal && (
-        <div className="pointer-events-none fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-4 h-4">
-          <div className="absolute left-1/2 -translate-x-1/2 top-0 w-0.5 h-4 bg-white/90 shadow-sm" />
-          <div className="absolute top-1/2 -translate-y-1/2 left-0 h-0.5 w-4 bg-white/90 shadow-sm" />
+        <div className="pointer-events-none fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 flex flex-col items-center">
+          <div className={`relative transition-all duration-100 ${isAds ? 'w-3 h-3' : 'w-4 h-4'}`}>
+            <div className={`absolute left-1/2 -translate-x-1/2 top-0 w-0.5 h-full shadow-sm ${isAds ? 'bg-amber-300' : 'bg-white/90'}`} />
+            <div className={`absolute top-1/2 -translate-y-1/2 left-0 h-0.5 w-full shadow-sm ${isAds ? 'bg-amber-300' : 'bg-white/90'}`} />
+          </div>
+          {reloadProgress !== null && (
+            <div className="mt-4 w-24 h-1.5 bg-slate-950/90 border border-slate-700 rounded overflow-hidden">
+              <div
+                className="h-full bg-amber-400 transition-[width] duration-75"
+                style={{ width: `${Math.round(reloadProgress * 100)}%` }}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -2138,14 +2454,35 @@ export default function App() {
 
           {showControls && (
             <p className="mt-1.5 text-[11px] text-slate-400 leading-relaxed">
-              Click or Right-Drag to Look · WASD Move · Space Jump · 1-8 Equip · E Shop · C
-              Workbench · O Area Op · G Horde · V Repair Core · H Heal · U Upgrade · M Manor · B
-              Bag · R Reload
+              Click/Right-Drag Look · WASD Move · Space Jump · 1-8 Equip · Q/RMB ADS · X Mode · R
+              Reload · E Shop · C Workbench · O Area Op · G Horde · V Repair · H Heal · U Upgrade ·
+              M Manor · B Bag
             </p>
           )}
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              const on = soundEngine.toggleMusic();
+              setMusicOn(on);
+              addToast(on ? 'Fall Forest Music: On' : 'Fall Forest Music: Muted');
+            }}
+            className="px-2.5 py-2 rounded-md text-xs font-semibold bg-slate-950/90 hover:bg-slate-900 border border-slate-800 text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {musicOn ? (
+              <>
+                <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                Music
+              </>
+            ) : (
+              <>
+                <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                Muted
+              </>
+            )}
+          </button>
           <button
             type="button"
             onClick={() => setShowControls((v) => !v)}
@@ -2337,9 +2674,22 @@ export default function App() {
         );
       })()}
 
+      {/* Extraction Ready Banner */}
+      {extractReady && !activeModal && (
+        <div className="pointer-events-none fixed top-24 sm:top-20 left-1/2 -translate-x-1/2 z-20 w-[92vw] max-w-md bg-emerald-950/92 border border-emerald-400 rounded-lg px-4 py-2.5 shadow-xl text-center">
+          <div className="text-xs sm:text-sm font-bold text-emerald-300">
+            Boss Eliminated — Helicopter Extraction Ready!
+          </div>
+          <p className="text-[11px] text-emerald-100/90 mt-0.5">
+            Head to the flashing green beacon on the Helipad and press [E] to extract for bonus rewards.
+          </p>
+        </div>
+      )}
+
       {/* Active Story Operation Banner */}
       {operationStage !== null && !activeModal && (() => {
-        const stDef = OPERATION_CHAPTER.stages.find((s) => s.stage === operationStage);
+        const activeCh = operationChapterId === 'fall_forest_adventure' ? OPERATION_FALL_FOREST : OPERATION_CHAPTER;
+        const stDef = activeCh.stages.find((s) => s.stage === operationStage);
         if (!stDef) return null;
         const hpPct = Math.max(0, Math.min(100, Math.round((playerHp / maxHp) * 100)));
         const bossPct =
@@ -2361,6 +2711,14 @@ export default function App() {
             <p className="text-[11px] sm:text-xs text-slate-300 italic leading-snug">
               {stDef.radioMsg}
             </p>
+            {operationChapterId === 'fall_forest_adventure' && (
+              <div className="flex items-center justify-between text-[11px] font-mono-num text-amber-200/90">
+                <span>Mode: {OPERATION_DIFFICULTIES[operationDifficulty].label}</span>
+                <span>
+                  Chests: {Math.min(chestsOpenedIds.length, 4)}/4 · Gathered: {Math.min(forestGatheredCount, 5)}/5
+                </span>
+              </div>
+            )}
 
             {bossPct !== null && operationHud?.bossName && (
               <div className="space-y-1">
@@ -2427,29 +2785,53 @@ export default function App() {
       )}
 
       {/* Equipped Weapon HUD */}
-      <div className="pointer-events-none fixed bottom-24 right-5 z-20 text-right bg-slate-950/88 border border-slate-800 rounded-lg px-3.5 py-2 shadow-lg">
-        <div className="text-sm font-bold text-slate-100">
-          {equippedWeapon.name}{' '}
-          {equippedWeapon.enhanceLv > 0 ? `+${equippedWeapon.enhanceLv}` : ''}
-        </div>
-        {(equippedWeapon.mag > 0 || equippedWeapon.isMelee) && (
-          <div className="text-[11px] font-mono-num text-amber-400">
-            {'★'.repeat(equippedWeapon.stars)} ·{' '}
-            {(EDITION_INFO[equippedWeapon.edition] || EDITION_INFO.standard).label}
+      {(() => {
+        const wFull = getWeaponFullStats(equippedWeapon);
+        const durPct = Math.max(0, Math.min(100, Math.round(equippedWeapon.dur)));
+        const durColor = durPct > 50 ? 'bg-emerald-400' : durPct > 20 ? 'bg-amber-400' : 'bg-rose-500';
+        return (
+          <div className="pointer-events-none fixed bottom-24 right-5 z-20 text-right bg-slate-950/88 border border-slate-800 rounded-lg px-3.5 py-2.5 shadow-lg min-w-[200px]">
+            <div className="text-sm font-bold text-slate-100">
+              {equippedWeapon.name}{' '}
+              {equippedWeapon.enhanceLv > 0 ? `+${equippedWeapon.enhanceLv}` : ''}
+            </div>
+            {(equippedWeapon.mag > 0 || equippedWeapon.isMelee) && (
+              <div className="text-[11px] font-mono-num text-amber-400">
+                {'★'.repeat(equippedWeapon.stars)} ·{' '}
+                {(EDITION_INFO[equippedWeapon.edition] || EDITION_INFO.standard).label}
+              </div>
+            )}
+            <div className="flex items-baseline justify-end gap-2 mt-0.5">
+              {equippedWeapon.mag > 0 && (
+                <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-sky-300">
+                  {firingMode}
+                </span>
+              )}
+              <span className="text-xl font-bold font-mono-num text-sky-400">
+                {equippedWeapon.mag
+                  ? `${equippedWeapon.ammo} / ${equippedStats.effectiveMag}`
+                  : equippedWeapon.type}
+              </span>
+            </div>
+            {equippedWeapon.mag > 0 && (
+              <div className="text-[10px] font-mono-num text-slate-400">
+                {wFull.ammoLabel} · {wFull.range}m · Rld {wFull.reloadTime}s
+              </div>
+            )}
+            <div className="mt-1 flex items-center justify-end gap-2 text-[11px] font-mono-num text-slate-400">
+              <div className="w-16 h-1.5 bg-slate-900 rounded overflow-hidden">
+                <div className={`h-full ${durColor}`} style={{ width: `${durPct}%` }} />
+              </div>
+              <span>
+                {durPct}%
+                {equippedWeapon.mag > 0 || equippedWeapon.isMelee
+                  ? ` · AP ${equippedStats.attackPower}`
+                  : ''}
+              </span>
+            </div>
           </div>
-        )}
-        <div className="text-xl font-bold font-mono-num text-sky-400">
-          {equippedWeapon.mag
-            ? `${equippedWeapon.ammo} / ${equippedStats.effectiveMag}`
-            : equippedWeapon.type}
-        </div>
-        <div className="text-[11px] font-mono-num text-slate-400">
-          Durability: {equippedWeapon.dur}%
-          {equippedWeapon.mag > 0 || equippedWeapon.isMelee
-            ? ` · AP ${equippedStats.attackPower}`
-            : ''}
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Bottom Hotbar Dock */}
       <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 max-w-[96vw] overflow-x-auto">
@@ -2522,6 +2904,7 @@ export default function App() {
         <WorkbenchModal
           craftLv={player.profile.craftLv}
           craftXp={player.profile.craftXp}
+          manorLv={player.profile.manorLv}
           inventory={player.inventory}
           isCrafting={isCrafting}
           craftProgress={craftProgress}
@@ -2583,9 +2966,14 @@ export default function App() {
           inventory={player.inventory}
           ownedGearIds={player.ownedGearIds || []}
           equippedLoadout={player.equippedLoadout || {}}
+          gearEnhances={player.gearEnhances || {}}
+          gearDurability={player.gearDurability || {}}
+          nd={player.nd}
           onEquipWeapon={handleSelectSlot}
           onEquipGear={handleEquipGear}
           onUnequipGearSlot={handleUnequipGearSlot}
+          onEnhanceGear={handleEnhanceGear}
+          onRepairGear={handleRepairGear}
           onResetSandbox={handleResetSandbox}
           onClose={() => setActiveModal(null)}
         />
@@ -2600,6 +2988,12 @@ export default function App() {
           equippedAp={equippedStats.attackPower}
           reserveAmmo={player.reserveAmmo}
           lastSummary={operationSummary}
+          operationChapterId={operationChapterId}
+          difficulty={operationDifficulty}
+          onSelectDifficulty={setOperationDifficulty}
+          chestsOpenedCount={chestsOpenedIds.length}
+          forestGatheredCount={forestGatheredCount}
+          onSelectChapter={setOperationChapterId}
           onStartOperation={handleStartOperation}
           onAbortOperation={handleAbortOperation}
           onOpenShop={() => setActiveModal('shop')}

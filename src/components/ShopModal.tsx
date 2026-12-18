@@ -17,6 +17,8 @@ import {
   ShopTab,
   WeaponEdition,
 } from '../types/game';
+import { getWeaponFullStats } from '../data/weaponCatalogue';
+import { getWeaponRegistryEntry } from '../three/weaponModelRegistry';
 import { GearArtwork, getRarityBorderClass, ResourceArtwork, WeaponArtwork } from './ItemArtwork';
 
 interface ShopModalProps {
@@ -729,6 +731,53 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               </div>
 
               <WeaponStats gun={inspectedGun} edition={previewEdition} />
+
+              {inspectedGun.dmg && (() => {
+                const full = getWeaponFullStats(inspectedGun.id);
+                const reg = getWeaponRegistryEntry(inspectedGun.id);
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-num bg-slate-950/80 border border-slate-800 rounded-lg p-2.5">
+                    <div>
+                      <span className="text-slate-500 block">Range</span>
+                      <span className="text-slate-200 font-semibold">{full.range}m</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Accuracy</span>
+                      <span className="text-slate-200 font-semibold">{full.accuracy}/100</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Recoil</span>
+                      <span className="text-slate-200 font-semibold">{full.recoil}/100</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Reload</span>
+                      <span className="text-slate-200 font-semibold">
+                        {full.reloadTime > 0 ? `${full.reloadTime}s` : '—'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Durability</span>
+                      <span className="text-slate-200 font-semibold">{full.durabilityMax}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Ammo</span>
+                      <span className="text-slate-200 font-semibold">{full.ammoLabel}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Modes</span>
+                      <span className="text-sky-300 font-semibold uppercase">
+                        {full.firingModes.join(' / ')}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Stats / Model</span>
+                      <span className={full.statSource === 'verified' ? 'text-emerald-400 font-semibold' : 'text-amber-300 font-semibold'}>
+                        {full.statSource === 'verified' ? 'Verified' : 'Prototype'} · {reg.glbAvailable ? 'GLB' : 'CAD'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-800">
                 <span

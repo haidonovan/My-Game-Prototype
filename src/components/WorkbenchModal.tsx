@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { GEAR_DB, GUNS_DB, RECIPES_DB, RESOURCES_DB, getItemDisplayName } from '../data/gameData';
+import { getRecipeUnlockMeta } from '../data/fallForestData';
 import { BenchTab, RecipeItem } from '../types/game';
 import { GearArtwork, getRarityBorderClass, ResourceArtwork, WeaponArtwork } from './ItemArtwork';
 
 interface WorkbenchModalProps {
   craftLv: number;
   craftXp: number;
+  manorLv: number;
   inventory: Record<string, number>;
   isCrafting: boolean;
   craftProgress: number;
@@ -26,6 +28,7 @@ const BENCH_TABS: { key: BenchTab; label: string }[] = [
 export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
   craftLv,
   craftXp,
+  manorLv,
   inventory,
   isCrafting,
   craftProgress,
@@ -38,9 +41,15 @@ export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
   const [search, setSearch] = useState('');
   const q = search.trim().toLowerCase();
 
-  const canCraft = (recipe: RecipeItem, mult: number) =>
-    !isCrafting &&
-    Object.entries(recipe.ings).every(([id, req]) => (inventory[id] || 0) >= req * mult);
+  const canCraft = (recipe: RecipeItem, mult: number) => {
+    const meta = getRecipeUnlockMeta(recipe.id);
+    return (
+      !isCrafting &&
+      craftLv >= meta.reqCraftLv &&
+      manorLv >= meta.reqManorLv &&
+      Object.entries(recipe.ings).every(([id, req]) => (inventory[id] || 0) >= req * mult)
+    );
+  };
 
   const filtered = RECIPES_DB.filter((r) => {
     const name = getItemDisplayName(r.id).toLowerCase();
@@ -136,13 +145,17 @@ export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
               ? getRarityBorderClass(resObj.tier)
               : 'border-t-slate-400';
             const ownedQty = r.outType === 'resource' ? inventory[r.id] || 0 : null;
+            const meta = getRecipeUnlockMeta(r.id);
+            const isLocked = craftLv < meta.reqCraftLv || manorLv < meta.reqManorLv;
             const craft1 = canCraft(r, 1);
             const craft5 = canCraft(r, 5);
 
             return (
               <div
                 key={r.id}
-                className={`bg-slate-900 border border-slate-800 border-t-[3px] ${rarityCls} rounded-lg p-3 flex flex-col justify-between gap-2.5`}
+                className={`bg-slate-900 border border-slate-800 border-t-[3px] ${rarityCls} rounded-lg p-3 flex flex-col justify-between gap-2.5 ${
+                  isLocked ? 'opacity-75' : ''
+                }`}
               >
                 <div>
                   <div className="h-20 rounded-md bg-slate-950 border border-slate-800 flex items-center justify-center p-2">
@@ -154,11 +167,19 @@ export const WorkbenchModal: React.FC<WorkbenchModalProps> = ({
                       <ResourceArtwork res={resObj} />
                     ) : null}
                   </div>
-                  <div className="mt-2 flex items-center justify-between text-xs text-slate-400 font-mono-num">
+                  <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400 font-mono-num gap-1">
                     <span>+{r.xp} EXP</span>
-                    {ownedQty !== null && <span>Owned: {ownedQty}</span>}
+                    <span className={meta.statSource === 'verified' ? 'text-emerald-400' : 'text-amber-400'}>
+                      {meta.statSource === 'verified' ? 'Verified' : 'Prototype'}
+                    </span>
+                    {ownedQty !== null && <span>x{ownedQty}</span>}
                   </div>
                   <div className="text-sm font-bold text-slate-100 mt-0.5">{name}</div>
+                  {(meta.reqCraftLv > 1 || meta.reqManorLv > 1) && (
+                    <div className={`text-[10px] font-mono-num mt-0.5 ${isLocked ? 'text-rose-400 font-semibold' : 'text-slate-400'}`}>
+                      Req: Craft Lv.{meta.reqCraftLv} · Manor Lv.{meta.reqManorLv}
+                    </div>
+                  )}
                   <p className="text-xs text-slate-400 mt-1">{r.desc}</p>
 
                   <div className="mt-2.5 pt-2 border-t border-slate-800/80 flex flex-col gap-1">

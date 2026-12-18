@@ -10,9 +10,14 @@ interface BackpackModalProps {
   inventory: Record<string, number>;
   ownedGearIds: string[];
   equippedLoadout: EquippedLoadout;
+  gearEnhances?: Record<string, number>;
+  gearDurability?: Record<string, number>;
+  nd?: number;
   onEquipWeapon: (idx: number) => void;
   onEquipGear: (gear: GearItem) => void;
   onUnequipGearSlot: (slot: GearSlot) => void;
+  onEnhanceGear?: (gear: GearItem) => void;
+  onRepairGear?: (gear: GearItem) => void;
   onResetSandbox: () => void;
   onClose: () => void;
 }
@@ -30,9 +35,14 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
   inventory,
   ownedGearIds,
   equippedLoadout,
+  gearEnhances = {},
+  gearDurability = {},
+  nd = 0,
   onEquipWeapon,
   onEquipGear,
   onUnequipGearSlot,
+  onEnhanceGear,
+  onRepairGear,
   onResetSandbox,
   onClose,
 }) => {
@@ -85,40 +95,75 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
           <div className="space-y-2">
             <div className="text-xs font-semibold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
               <Shield className="w-3.5 h-3.5" />
-              Equipped Support Gear (Armor · Drone · Pendant · Flying Bag)
+              Equipped Support Gear (Enhance +0..+10 &amp; Durability Repair)
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {GEAR_SLOTS.map(({ slot, label }) => {
                 const eq = getEquippedForSlot(slot);
+                const enh = eq ? gearEnhances[eq.id] || 0 : 0;
+                const dur = eq ? gearDurability[eq.id] ?? 100 : 100;
+                const matId = slot === 'armor' ? 'armor_material' : 'mech_material';
+                const matReq = 1 + Math.floor(enh / 2);
+                const ndCost = (enh + 1) * 180;
+                const canEnh = eq && enh < 10 && (inventory[matId] || 0) >= matReq && nd >= ndCost;
                 return (
                   <div
                     key={slot}
-                    className={`bg-slate-900 border border-slate-800 rounded-lg p-3 flex items-center gap-3 ${
+                    className={`bg-slate-900 border border-slate-800 rounded-lg p-3 flex flex-col gap-2 ${
                       eq ? `border-t-[3px] ${getRarityBorderClass(eq.rarity)}` : ''
                     }`}
                   >
-                    <div className="w-16 h-12 rounded bg-slate-950 border border-slate-800 flex items-center justify-center p-1 shrink-0">
-                      {eq ? (
-                        <GearArtwork gear={eq} />
-                      ) : (
-                        <span className="text-[10px] text-slate-600">Empty</span>
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[10px] text-slate-400 uppercase">{label}</div>
-                      <div className="text-xs font-bold text-slate-100 truncate">
-                        {eq ? eq.name : 'None Equipped'}
+                    <div className="flex items-center gap-3">
+                      <div className="w-14 h-12 rounded bg-slate-950 border border-slate-800 flex items-center justify-center p-1 shrink-0">
+                        {eq ? (
+                          <GearArtwork gear={eq} />
+                        ) : (
+                          <span className="text-[10px] text-slate-600">Empty</span>
+                        )}
                       </div>
-                      {eq && (
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[10px] text-slate-400 uppercase">{label}</div>
+                        <div className="text-xs font-bold text-slate-100 truncate">
+                          {eq ? `${eq.name}${enh > 0 ? ` +${enh}` : ''}` : 'None Equipped'}
+                        </div>
+                        {eq && slot === 'armor' && (
+                          <div className="mt-0.5 text-[10px] font-mono-num text-slate-300">
+                            Dur: <span className={dur <= 20 ? 'text-rose-400 font-bold' : 'text-emerald-400'}>{Math.round(dur)}%</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {eq && (
+                      <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-800">
+                        {onEnhanceGear && (
+                          <button
+                            type="button"
+                            disabled={!canEnh}
+                            onClick={() => onEnhanceGear(eq)}
+                            title={`${matReq} ${slot === 'armor' ? 'Armor Mat' : 'Mech Mat'} + ${ndCost} ND`}
+                            className="flex-1 px-2 py-1 rounded text-[10px] font-semibold bg-sky-700 hover:bg-sky-600 disabled:opacity-35 disabled:cursor-not-allowed text-white cursor-pointer"
+                          >
+                            {enh >= 10 ? 'MAX' : `+1 (${matReq}M/${ndCost})`}
+                          </button>
+                        )}
+                        {slot === 'armor' && onRepairGear && dur < 100 && (
+                          <button
+                            type="button"
+                            onClick={() => onRepairGear(eq)}
+                            className="px-2 py-1 rounded text-[10px] font-semibold bg-emerald-700 hover:bg-emerald-600 text-white cursor-pointer"
+                          >
+                            Repair
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onUnequipGearSlot(slot)}
-                          className="mt-1 text-[11px] font-semibold text-rose-400 hover:text-rose-300 cursor-pointer"
+                          className="text-[10px] font-semibold text-rose-400 hover:text-rose-300 cursor-pointer"
                         >
-                          Unequip
+                          Remove
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
